@@ -110,6 +110,10 @@ const triple = e => KUR ? `${eur(e)} <small>· ${money(conv(e, "TRY"), "TRY")} �
 
 const EX_NAMES = { champ: "Şampanya", wine: "Şarap", flower: "Çiçek buketi", ps5: "PS5", snack: "Snack sepeti", soft: "Soft içecek kovası" };
 const STATUS = { bekliyor: "Bekliyor", onaylandi: "Onaylandı", tamamlandi: "Tamamlandı", iptal: "İptal" };
+// B2B hesap türleri: yetkileri aynı, yalnızca etiket ve süzme için (sql/003_hesap_turu.sql)
+const KINDS = { acente: "Acente", otel: "Otel", restoran: "Restoran" };
+const kindOf = u => (u && u.role === "admin") ? "Yönetici" : KINDS[u && u.kind] || "Acente";
+const kindOpts = sel => Object.entries(KINDS).map(([k, l]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${l}</option>`).join("");
 const stBadge = s => `<span class="st st-${esc(s)}">${esc(STATUS[s] || s)}</span>`;
 const TYPES = { fo_sedan: "Sedan", fo_van: "VIP minivan", fo_bus: "VIP minibüs" };
 const FEATS = {
@@ -138,7 +142,7 @@ async function show() {
   $("#vLogin").hidden = logged; $("#vApp").hidden = !logged; $("#who").hidden = !logged;
   if (!logged) { setTimeout(() => $("#lgUser").focus(), 50); return; }
   $("#whoName").textContent = me.company ? `${me.username} · ${me.company}` : me.username;
-  $("#whoRole").textContent = me.role === "admin" ? "Yönetici" : "Acente";
+  $("#whoRole").textContent = kindOf(me);
   const tabs = TABS[me.role];
   const want = (location.hash || "").slice(1);
   tab = tabs.some(t => t[0] === want) ? want : tabs[0][0];
@@ -345,16 +349,16 @@ async function delPhoto(url) {
 /* ---------- Kullanıcılar (yönetici) ---------- */
 VIEWS.kullanicilar = async p => {
   const us = await rest("profiles?select=*&order=role.asc,username.asc");
-  p.innerHTML = `<div class="card sec"><h2>Yeni acente hesabı</h2>
+  p.innerHTML = `<div class="card sec"><h2>Yeni hesap</h2>
     <div class="grid g3"><label>Kullanıcı adı<input id="nU" placeholder="ornek.tur" autocapitalize="none" spellcheck="false" maxlength="30"></label>
      <label>Şifre (en az 10 karakter)<input id="nP" type="text" autocomplete="off" spellcheck="false"></label>
      <label>İndirim oranı (%)<input id="nD" type="number" min="0" max="60" step="0.5" value="10"></label>
-     <label>Firma (acente / otel)<input id="nC" maxlength="120"></label><label>Yetkili / telefon<input id="nT" maxlength="200"></label>
-     <label>Rol<select id="nR"><option value="b2b">Acente (B2B)</option><option value="admin">Yönetici</option></select></label></div>
+     <label>Firma (acente / otel / restoran)<input id="nC" maxlength="120"></label><label>Yetkili / telefon<input id="nT" maxlength="200"></label>
+     <label>Tür<select id="nR">${kindOpts("acente")}<option value="admin">Yönetici</option></select></label></div>
     <div class="row" style="margin-top:12px"><button class="btn" id="nSave" type="button">Hesap aç</button><button class="btn ghost" id="nGen" type="button">Güçlü şifre üret</button>
-     <span class="mut small">Kullanıcı adı ve şifreyi acenteye güvenli bir yoldan iletin; şifre bir daha gösterilmez.</span></div><p class="err" id="nErr"></p></div>
-   <div class="card"><h2>Hesaplar</h2><div class="scroll"><table class="tbl"><tr><th>Kullanıcı</th><th>Rol</th><th>Firma</th><th>Yetkili</th><th>İndirim %</th><th>Durum</th><th></th></tr>
-    ${us.map((u, i) => `<tr data-i="${i}"><td><b>${esc(u.username)}</b><div class="mut small">${dateTR(u.created_at.slice(0, 10))}</div></td><td>${u.role === "admin" ? "Yönetici" : "Acente"}</td>
+     <span class="mut small">Kullanıcı adı ve şifreyi hesap sahibine güvenli bir yoldan iletin; şifre bir daha gösterilmez.</span></div><p class="err" id="nErr"></p></div>
+   <div class="card"><div class="row sec"><h2 style="margin:0">Hesaplar</h2><span class="spacer"></span><select id="uKd" style="width:auto"><option value="">Tüm türler</option>${kindOpts("")}<option value="admin">Yönetici</option></select></div><div class="scroll"><table class="tbl"><tr><th>Kullanıcı</th><th>Tür</th><th>Firma</th><th>Yetkili</th><th>İndirim %</th><th>Durum</th><th></th></tr>
+    ${us.map((u, i) => `<tr data-i="${i}" data-kind="${u.role === "admin" ? "admin" : esc(u.kind || "acente")}"><td><b>${esc(u.username)}</b><div class="mut small">${dateTR(u.created_at.slice(0, 10))}</div></td><td>${u.role === "admin" ? "Yönetici" : `<select data-c="kind" style="width:auto">${kindOpts(u.kind || "acente")}</select>`}</td>
      <td><input data-c="company" value="${esc(u.company)}"></td><td><input data-c="contact" value="${esc(u.contact)}"></td>
      <td style="width:90px"><input data-c="discount_pct" type="number" min="0" max="60" step="0.5" value="${u.discount_pct}" ${u.role === "admin" ? "disabled" : ""}></td>
      <td>${u.active ? '<span class="st st-onaylandi">Aktif</span>' : '<span class="st st-iptal">Dondurulmuş</span>'}</td>
@@ -362,10 +366,17 @@ VIEWS.kullanicilar = async p => {
        <button class="btn ghost sm" data-p="${i}" type="button">Şifre</button><button class="btn danger sm" data-x="${i}" type="button">Sil</button>`}</div></td></tr>`).join("")}</table></div></div>`;
   const gen = () => { const a = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"; const r = crypto.getRandomValues(new Uint32Array(14)); return [...r].map(x => a[x % a.length]).join(""); };
   $("#nGen").onclick = () => $("#nP").value = gen();
+  $("#uKd").onchange = () => $$("tr[data-kind]", p).forEach(tr => tr.hidden = !!$("#uKd").value && tr.dataset.kind !== $("#uKd").value);
   $("#nSave").onclick = async () => {
     $("#nErr").textContent = ""; const b = $("#nSave"); b.disabled = true;
     try {
-      await fn("kullanici-yonet", { action: "create", username: $("#nU").value, password: $("#nP").value, discount_pct: +$("#nD").value, company: $("#nC").value, contact: $("#nT").value, role: $("#nR").value });
+      const t = $("#nR").value, role = t === "admin" ? "admin" : "b2b";
+      const r = await fn("kullanici-yonet", { action: "create", username: $("#nU").value, password: $("#nP").value, discount_pct: +$("#nD").value, company: $("#nC").value, contact: $("#nT").value, role });
+      // Tür, hesap açıldıktan sonra yönetici yetkisiyle yazılır (varsayılan: acente)
+      if (role === "b2b" && t !== "acente" && r && r.profile) {
+        try { await rest(`profiles?id=eq.${r.profile.id}`, { method: "PATCH", body: { kind: t } }); }
+        catch (er) { toast("Hesap açıldı ama tür kaydedilemedi; listeden düzeltin: " + er.message, true); render(); return; }
+      }
       toast("Hesap açıldı: " + $("#nU").value.trim().toLowerCase()); render();
     } catch (e) { $("#nErr").textContent = e.message; } finally { b.disabled = false; }
   };
@@ -373,7 +384,7 @@ VIEWS.kullanicilar = async p => {
     const b = e.target.closest("button"); if (!b) return; const d = b.dataset; const i = +(d.s ?? d.a ?? d.p ?? d.x); const u = us[i]; const tr = b.closest("tr");
     try {
       if (d.s != null) {
-        const body = {}; $$("input[data-c]", tr).forEach(x => body[x.dataset.c] = x.type === "number" ? +x.value : (x.value.trim() || null));
+        const body = {}; $$("[data-c]", tr).forEach(x => body[x.dataset.c] = x.type === "number" ? +x.value : (x.value.trim() || null));
         if (u.role === "admin") delete body.discount_pct; else if (!(body.discount_pct >= 0 && body.discount_pct <= 60)) return toast("İndirim %0–60 arası olmalı.", true);
         await rest(`profiles?id=eq.${u.id}`, { method: "PATCH", body }); toast("Kaydedildi.");
       } else if (d.a != null) { await rest(`profiles?id=eq.${u.id}`, { method: "PATCH", body: { active: !u.active } }); toast(u.active ? "Hesap donduruldu; artık giriş yapamaz ve talep açamaz." : "Hesap etkinleştirildi."); render(); }
@@ -391,28 +402,29 @@ VIEWS.kullanicilar = async p => {
 
 /* ---------- Talepler (yönetici) ---------- */
 VIEWS.talepler = async p => {
-  const [rq, us] = await Promise.all([rest("requests?select=*&order=trip_date.desc,id.desc&limit=500"), rest("profiles?select=id,username,company")]);
+  const [rq, us] = await Promise.all([rest("requests?select=*&order=trip_date.desc,id.desc&limit=500"), rest("profiles?select=id,username,company,role,kind")]);
   const U = Object.fromEntries(us.map(u => [u.id, u]));
   p.innerHTML = `<div class="row sec"><h2 style="margin:0">Transfer talepleri</h2><span class="spacer"></span>
     <select id="tSt" style="width:auto"><option value="">Tüm durumlar</option>${Object.entries(STATUS).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
-    <select id="tAg" style="width:auto"><option value="">Tüm acenteler</option>${us.filter(u => rq.some(r => r.agency_id === u.id)).map(u => `<option value="${u.id}">${esc(u.company || u.username)}</option>`).join("")}</select>
+    <select id="tKd" style="width:auto"><option value="">Tüm türler</option>${kindOpts("")}</select>
+    <select id="tAg" style="width:auto"><option value="">Tüm hesaplar</option>${us.filter(u => rq.some(r => r.agency_id === u.id)).map(u => `<option value="${u.id}">${esc(u.company || u.username)}</option>`).join("")}</select>
     <input id="tMo" type="month" style="width:auto"><button class="btn ghost" id="tCsv" type="button">Excel'e aktar</button></div>
    <div class="card scroll"><table class="tbl" id="tTbl"></table></div>
    <p class="mut small" style="margin-top:10px">Site fiyatı, acentenin talep anında gördüğü indirim öncesi tutardır; onaylamadan önce kontrol edin. Net fiyat, acentenin kayıtlı indirimiyle sunucuda hesaplanır.</p>`;
-  const list = () => rq.filter(r => (!$("#tSt").value || r.status === $("#tSt").value) && (!$("#tAg").value || r.agency_id === $("#tAg").value) && (!$("#tMo").value || r.trip_date.startsWith($("#tMo").value)));
+  const list = () => rq.filter(r => (!$("#tSt").value || r.status === $("#tSt").value) && (!$("#tAg").value || r.agency_id === $("#tAg").value) && (!$("#tKd").value || ((U[r.agency_id] || {}).kind || "acente") === $("#tKd").value) && (!$("#tMo").value || r.trip_date.startsWith($("#tMo").value)));
   const draw = () => {
     const L = list();
-    $("#tTbl").innerHTML = `<tr><th>#</th><th>Transfer</th><th>Misafir</th><th>Güzergâh</th><th>Acente</th><th>Fiyat</th><th>Durum</th><th>Not</th></tr>` + (L.length ? L.map(r => `<tr>
+    $("#tTbl").innerHTML = `<tr><th>#</th><th>Transfer</th><th>Misafir</th><th>Güzergâh</th><th>Hesap</th><th>Fiyat</th><th>Durum</th><th>Not</th></tr>` + (L.length ? L.map(r => `<tr>
       <td class="mut">${r.id}<div class="small">${dtTR(r.created_at)}</div></td>
       <td><b>${dateTR(r.trip_date)}</b> ${esc(r.trip_time || "")}<div class="mut small">${r.flight ? "Uçuş " + esc(r.flight) + " · " : ""}${r.pax} kişi${r.round_trip ? " · Gidiş-dönüş" : ""}</div></td>
       <td>${esc(r.guest_name)}${r.note ? `<div class="mut small">${esc(r.note)}</div>` : ""}</td>
       <td>${esc(r.pickup)} → ${esc(r.dropoff)}<div class="mut small">${r.km ? r.km + " km" : ""}${(r.extras || []).length ? " · " + r.extras.map(x => esc(EX_NAMES[x.k] || x.k)).join(", ") : ""}</div></td>
-      <td>${esc((U[r.agency_id] || {}).company || (U[r.agency_id] || {}).username || "–")}</td>
+      <td>${esc((U[r.agency_id] || {}).company || (U[r.agency_id] || {}).username || "–")}${U[r.agency_id] ? `<div class="mut small">${kindOf(U[r.agency_id])}</div>` : ""}</td>
       <td>${r.net_eur != null ? `<b>${eur(r.net_eur)}</b>` : "–"}<div class="mut small">site ${r.price_eur != null ? eur(r.price_eur) : "–"}</div></td>
       <td><select data-st="${r.id}" style="width:auto">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}" ${k === r.status ? "selected" : ""}>${l}</option>`).join("")}</select></td>
       <td style="min-width:170px"><div class="row" style="flex-wrap:nowrap"><input data-n="${r.id}" value="${esc(r.admin_note)}" placeholder="Şoför, plaka…"><button class="btn ghost sm" data-ns="${r.id}" type="button">✓</button></div></td></tr>`).join("") : '<tr><td colspan="8" class="mut">Talep yok.</td></tr>');
   };
-  ["#tSt", "#tAg", "#tMo"].forEach(s => $(s).onchange = draw); draw();
+  ["#tSt", "#tKd", "#tAg", "#tMo"].forEach(s => $(s).onchange = draw); draw();
   $("#tTbl").onchange = async e => {
     const s = e.target.closest("select[data-st]"); if (!s) return;
     try { await rest(`requests?id=eq.${s.dataset.st}`, { method: "PATCH", body: { status: s.value } }); rq.find(r => r.id == s.dataset.st).status = s.value; toast(`Talep #${s.dataset.st}: ${STATUS[s.value]}`); }
@@ -423,9 +435,9 @@ VIEWS.talepler = async p => {
     try { await rest(`requests?id=eq.${b.dataset.ns}`, { method: "PATCH", body: { admin_note: v || null } }); rq.find(r => r.id == b.dataset.ns).admin_note = v; toast("Not kaydedildi."); }
     catch (er) { toast("Kaydedilemedi: " + er.message, true); }
   };
-  $("#tCsv").onclick = () => csv(`talepler-${new Date().toISOString().slice(0, 10)}.csv`, [["No", "Oluşturma", "Tarih", "Saat", "Uçuş", "Misafir", "Nereden", "Nereye", "Kişi", "Gidiş-dönüş", "Km", "Ek hizmetler", "Acente", "Site fiyatı €", "Net €", "Durum", "Not", "Yönetici notu"],
+  $("#tCsv").onclick = () => csv(`talepler-${new Date().toISOString().slice(0, 10)}.csv`, [["No", "Oluşturma", "Tarih", "Saat", "Uçuş", "Misafir", "Nereden", "Nereye", "Kişi", "Gidiş-dönüş", "Km", "Ek hizmetler", "Hesap", "Tür", "Site fiyatı €", "Net €", "Durum", "Not", "Yönetici notu"],
     ...list().map(r => [r.id, dtTR(r.created_at), dateTR(r.trip_date), r.trip_time, r.flight, r.guest_name, r.pickup, r.dropoff, r.pax, r.round_trip ? "Evet" : "Hayır", r.km, (r.extras || []).map(x => EX_NAMES[x.k] || x.k).join(", "),
-      (U[r.agency_id] || {}).company || (U[r.agency_id] || {}).username, r.price_eur, r.net_eur, STATUS[r.status], r.note, r.admin_note])]);
+      (U[r.agency_id] || {}).company || (U[r.agency_id] || {}).username, U[r.agency_id] ? kindOf(U[r.agency_id]) : "", r.price_eur, r.net_eur, STATUS[r.status], r.note, r.admin_note])]);
 };
 
 /* ---------- Taleplerim (acente) ---------- */
