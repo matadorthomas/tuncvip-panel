@@ -68,3 +68,9 @@ textarea{min-height:70px;resize:vertical}
 .drop{border:1.5px dashed var(--line);border-radius:10px;width:120px;height:80px;display:grid;place-items:center;color:var(--mut);font-size:12px;font-weight:700;cursor:pointer;text-align:center}
 .feats{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px}
 .note{background:rgba(231,179,122,.08);border:1px solid rgba(231,179,122,.25);border-radius:10px;padding:10px 12px;font-size:13px;color:#f3dcc0}
+/* üyelik başvurusu */
+.hp{position:absolute!important;left:-9999px!important;width:1px;height:1px;overflow:hidden}
+.chk{display:flex;gap:8px;align-items:flex-start;font-weight:600;color:var(--txt);font-size:13px}
+.chk input{margin-top:3px;flex:0 0 18px;width:18px;height:18px;padding:0}
+.chk a,.login a{color:var(--bronze2)}
+.ok{color:var(--ok);font-weight:700;margin:0}

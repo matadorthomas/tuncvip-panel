@@ -110,8 +110,8 @@ const triple = e => KUR ? `${eur(e)} <small>· ${money(conv(e, "TRY"), "TRY")} �
 
 const EX_NAMES = { champ: "Şampanya", wine: "Şarap", flower: "Çiçek buketi", ps5: "PS5", snack: "Snack sepeti", soft: "Soft içecek kovası" };
 const STATUS = { bekliyor: "Bekliyor", onaylandi: "Onaylandı", tamamlandi: "Tamamlandı", iptal: "İptal" };
-// B2B hesap türleri: yetkileri aynı, yalnızca etiket ve süzme için (sql/003_hesap_turu.sql)
-const KINDS = { acente: "Acente", otel: "Otel", restoran: "Restoran" };
+// B2B hesap türleri (acente / işletme): yetkileri aynı, yalnızca etiket ve süzme için (sql/003_hesap_turu.sql)
+const KINDS = { acente: "Acente", isletme: "İşletme" };
 const kindOf = u => (u && u.role === "admin") ? "Yönetici" : KINDS[u && u.kind] || "Acente";
 const kindOpts = sel => Object.entries(KINDS).map(([k, l]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${l}</option>`).join("");
 const stBadge = s => `<span class="st st-${esc(s)}">${esc(STATUS[s] || s)}</span>`;
@@ -139,7 +139,7 @@ const TABS = {
 let tab = null;
 async function show() {
   const logged = !!(ses && me);
-  $("#vLogin").hidden = logged; $("#vApp").hidden = !logged; $("#who").hidden = !logged;
+  $("#vLogin").hidden = logged; $("#vSignup").hidden = true; $("#vApp").hidden = !logged; $("#who").hidden = !logged;
   if (!logged) { setTimeout(() => $("#lgUser").focus(), 50); return; }
   $("#whoName").textContent = me.company ? `${me.username} · ${me.company}` : me.username;
   $("#whoRole").textContent = kindOf(me);
@@ -160,7 +160,11 @@ async function boot() {
     try {
       await token();
       const [p] = await rest(`profiles?select=*&id=eq.${ses.uid}`);
-      if (!p || !p.active) { await logout(); $("#lgErr").textContent = p ? "Hesabınız dondurulmuş. Lütfen bizimle iletişime geçin." : "Bu hesabın panel yetkisi yok."; return; }
+      if (!p || !p.active) {
+        await logout();
+        $("#lgErr").textContent = !p ? "Bu hesabın panel yetkisi yok." : p.approved === false ? "Başvurunuz henüz onaylanmadı. Onaylandığında bu bilgilerle giriş yapabilirsiniz." : "Hesabınız dondurulmuş. Lütfen bizimle iletişime geçin.";
+        return;
+      }
       me = p;
     } catch { saveSes(null); }
   }
@@ -173,6 +177,34 @@ $("#fLogin").addEventListener("submit", async e => {
   finally { b.disabled = false; }
 });
 $("#logout").onclick = () => logout();
+
+/* ================= ÜYELİK BAŞVURUSU ================= */
+const swap = signup => { $("#vLogin").hidden = signup; $("#vSignup").hidden = !signup; $("#lgErr").textContent = $("#suErr").textContent = ""; setTimeout(() => $(signup ? "#suCompany" : "#lgUser").focus(), 50); };
+$("#toSignup").onclick = () => swap(true);
+$("#toLogin").onclick = () => swap(false);
+$("#kvkkOpen").onclick = e => { e.preventDefault(); $("#kvkkText").hidden = !$("#kvkkText").hidden; };
+$("#fSignup").addEventListener("submit", async e => {
+  e.preventDefault(); const b = e.submitter || $("#fSignup button[type=submit]"); $("#suErr").textContent = "";
+  const v = id => $(id).value.trim();
+  const body = { kind: $("#suKind").value, company: v("#suCompany"), contact: v("#suContact"), phone: v("#suPhone"), username: v("#suUser").toLowerCase(), password: $("#suPass").value, kvkk: $("#suKvkk").checked, website: $("#suWeb").value };
+  // Sunucu da aynı kuralları denetler; burada yalnızca hızlı uyarı
+  if (body.company.length < 2) return $("#suErr").textContent = "Firma adını yazın.";
+  if (body.contact.length < 2) return $("#suErr").textContent = "Yetkili adını yazın.";
+  if (!/^\+?[0-9 ()-]{7,20}$/.test(body.phone)) return $("#suErr").textContent = "Geçerli bir telefon numarası yazın.";
+  if (!/^[a-z0-9._-]{3,30}$/.test(body.username)) return $("#suErr").textContent = "Kullanıcı adı 3–30 karakter olmalı: küçük harf, rakam, nokta, tire, alt çizgi.";
+  if (body.password.length < 10) return $("#suErr").textContent = "Şifre en az 10 karakter olmalı.";
+  if (!body.kvkk) return $("#suErr").textContent = "Aydınlatma metnini onaylayın.";
+  b.disabled = true;
+  try {
+    const r = await fetch(C.SUPABASE_URL + "/functions/v1/basvuru", { method: "POST", headers: { apikey: C.SUPABASE_KEY, Authorization: "Bearer " + C.SUPABASE_KEY, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "Başvuru gönderilemedi.");
+    $("#fSignup").reset(); $("#kvkkText").hidden = true; swap(false);
+    $("#lgUser").value = body.username;
+    $("#lgErr").innerHTML = '<span class="ok">Başvurunuz alındı. Onaylandığında bu kullanıcı adı ve şifreyle giriş yapabilirsiniz.</span>';
+  } catch (er) { $("#suErr").textContent = er.message; }
+  finally { b.disabled = false; }
+});
 
 /* ================= SEKMELER ================= */
 const VIEWS = {};
@@ -348,12 +380,17 @@ async function delPhoto(url) {
 
 /* ---------- Kullanıcılar (yönetici) ---------- */
 VIEWS.kullanicilar = async p => {
-  const us = await rest("profiles?select=*&order=role.asc,username.asc");
-  p.innerHTML = `<div class="card sec"><h2>Yeni hesap</h2>
+  const all = await rest("profiles?select=*&order=role.asc,username.asc");
+  const us = all.filter(u => u.approved !== false), pend = all.filter(u => u.approved === false).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  p.innerHTML = `${pend.length ? `<div class="card sec" id="pendCard"><h2>Onay bekleyen başvurular (${pend.length})</h2><div class="scroll"><table class="tbl"><tr><th>Başvuru</th><th>Tür</th><th>Firma</th><th>Yetkili · telefon</th><th>İndirim %</th><th></th></tr>
+    ${pend.map((u, i) => `<tr><td><b>${esc(u.username)}</b><div class="mut small">${dtTR(u.created_at)}</div></td><td>${kindOf(u)}</td><td>${esc(u.company)}</td><td>${esc(u.contact)}</td>
+     <td style="width:90px"><input data-pd="${i}" type="number" min="0" max="60" step="0.5" value="0"></td>
+     <td><div class="row"><button class="btn sm" data-ok="${i}" type="button">Onayla</button><button class="btn danger sm" data-no="${i}" type="button">Reddet</button></div></td></tr>`).join("")}</table></div></div>` : ""}
+   <div class="card sec"><h2>Yeni hesap</h2>
     <div class="grid g3"><label>Kullanıcı adı<input id="nU" placeholder="ornek.tur" autocapitalize="none" spellcheck="false" maxlength="30"></label>
      <label>Şifre (en az 10 karakter)<input id="nP" type="text" autocomplete="off" spellcheck="false"></label>
      <label>İndirim oranı (%)<input id="nD" type="number" min="0" max="60" step="0.5" value="10"></label>
-     <label>Firma (acente / otel / restoran)<input id="nC" maxlength="120"></label><label>Yetkili / telefon<input id="nT" maxlength="200"></label>
+     <label>Firma (acente / işletme)<input id="nC" maxlength="120"></label><label>Yetkili / telefon<input id="nT" maxlength="200"></label>
      <label>Tür<select id="nR">${kindOpts("acente")}<option value="admin">Yönetici</option></select></label></div>
     <div class="row" style="margin-top:12px"><button class="btn" id="nSave" type="button">Hesap aç</button><button class="btn ghost" id="nGen" type="button">Güçlü şifre üret</button>
      <span class="mut small">Kullanıcı adı ve şifreyi hesap sahibine güvenli bir yoldan iletin; şifre bir daha gösterilmez.</span></div><p class="err" id="nErr"></p></div>
@@ -366,6 +403,21 @@ VIEWS.kullanicilar = async p => {
        <button class="btn ghost sm" data-p="${i}" type="button">Şifre</button><button class="btn danger sm" data-x="${i}" type="button">Sil</button>`}</div></td></tr>`).join("")}</table></div></div>`;
   const gen = () => { const a = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"; const r = crypto.getRandomValues(new Uint32Array(14)); return [...r].map(x => a[x % a.length]).join(""); };
   $("#nGen").onclick = () => $("#nP").value = gen();
+  if (pend.length) $("#pendCard").onclick = async e => {
+    const b = e.target.closest("button"); if (!b) return; const ok = b.dataset.ok != null, i = +(b.dataset.ok ?? b.dataset.no), u = pend[i];
+    try {
+      if (ok) {
+        const disc = +$(`input[data-pd="${i}"]`).value;
+        if (!(disc >= 0 && disc <= 60)) return toast("İndirim %0–60 arası olmalı.", true);
+        await rest(`profiles?id=eq.${u.id}`, { method: "PATCH", body: { approved: true, active: true, discount_pct: disc } });
+        toast(`${u.username} onaylandı; artık giriş yapabilir.`);
+      } else {
+        if (!confirm(`${u.username} başvurusu reddedilsin mi? Hesap kalıcı olarak silinir.`)) return;
+        await fn("kullanici-yonet", { action: "delete", id: u.id }); toast("Başvuru reddedildi ve silindi.");
+      }
+      render();
+    } catch (er) { toast(er.message, true); }
+  };
   $("#uKd").onchange = () => $$("tr[data-kind]", p).forEach(tr => tr.hidden = !!$("#uKd").value && tr.dataset.kind !== $("#uKd").value);
   $("#nSave").onclick = async () => {
     $("#nErr").textContent = ""; const b = $("#nSave"); b.disabled = true;
