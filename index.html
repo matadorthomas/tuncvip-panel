@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Tunç VIP Transfer · Panel</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><b>TUNÇ</b><small>VIP TRANSFER · PANEL</small></div>
+  <div class="who" id="who" hidden><span id="whoName"></span><span class="badge" id="whoRole"></span><button class="btn ghost sm" id="logout" type="button">Çıkış</button></div>
+</header>
+
+<!-- GİRİŞ -->
+<main id="vLogin" class="login" hidden>
+  <form id="fLogin" class="card narrow" autocomplete="on">
+    <h1>Giriş</h1>
+    <p class="mut">Yönetici ve acente (B2B) hesapları için.</p>
+    <label>Kullanıcı adı<input name="username" id="lgUser" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+    <label>Şifre<input name="password" id="lgPass" type="password" autocomplete="current-password" required></label>
+    <button class="btn" type="submit">Giriş yap</button>
+    <p class="err" id="lgErr" role="alert"></p>
+  </form>
+</main>
+
+<!-- UYGULAMA -->
+<main id="vApp" hidden>
+  <nav class="tabs" id="tabs"></nav>
+  <section id="pane"></section>
+</main>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="config.js"></script>
+<script src="panel.js"></script>
+</body>
+</html>
