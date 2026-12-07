@@ -160,7 +160,7 @@ function csv(name, rows) {
 
 /* ================= GÖRÜNÜM ================= */
 const TABS = {
-  admin: [["talepler", "Talepler"], ["fiyatlar", "Fiyatlar"], ["araclar", "Araçlar"], ["kullanicilar", "Kullanıcılar"], ["kur", "Kur"], ["hesap", "Hesabım"]],
+  admin: [["talepler", "Talepler"], ["fiyatlar", "Fiyatlar"], ["araclar", "Araçlar"], ["kullanicilar", "Kullanıcılar"], ["kur", "Kur"], ["site", "Site"], ["hesap", "Hesabım"]],
   b2b: [["yeni", "Yeni transfer"], ["taleplerim", "Taleplerim"], ["toplu", "Toplu talep"], ["kur", "Kur"], ["hesap", "Hesabım"]],
 };
 let tab = null;
@@ -241,6 +241,50 @@ $("#fSignup").addEventListener("submit", async e => {
 const VIEWS = {};
 
 /* ---------- Kur ---------- */
+/* ---- Site yayın durumu (bakım): settings.data.bakim = { kapali, zaman, kim } ----
+   Site her açılışta bu ayara bakar (kapalıysa /bakim.html). GitHub'daki "bakim" işi 10 dakikada bir
+   aynı ayara bakıp sunucudaki sayfaları kaldırır ya da geri koyar; o işin durumu sitedeki durum.json'da. */
+VIEWS.site = async p => {
+  const S0 = await loadSettings();
+  const b = (S0.data && S0.data.bakim) || { kapali: false };
+  let dosya = null;
+  try { const r = await fetch(C.SITE + "/durum.json?t=" + Date.now(), { cache: "no-store" }); dosya = r.ok ? await r.json() : null; } catch { dosya = null; }
+  const kapali = b.kapali === true, esit = dosya && (dosya.kapali === true) === kapali;
+  const dosyaTxt = !dosya ? '<span class="mut">okunamadı</span>'
+    : esit ? (kapali ? '<span class="st st-iptal">Kaldırıldı</span> · sunucuda yalnızca bakım sayfası var' : '<span class="st st-onaylandi">Yayında</span>')
+    : `<span class="st st-teklif_bekliyor">Güncelleniyor</span> · ${kapali ? "sayfalar sunucudan kaldırılıyor" : "sayfalar geri yükleniyor"} (genelde 10–30 dk)`;
+  p.innerHTML = `<div class="grid g2">
+    <div class="card"><h2>tuncviptransfer.com</h2><div class="kv">
+      <b>Ziyaretçiler</b><span>${kapali ? '<span class="st st-iptal">Bakım ekranını görüyor</span>' : '<span class="st st-onaylandi">Siteyi görüyor</span>'}</span>
+      <b>Sunucudaki sayfalar</b><span>${dosyaTxt}</span>
+      <b>Son değişiklik</b><span>${b.zaman ? `${dtTR(b.zaman)} · ${esc(b.kim || "")}` : "–"}</span></div>
+      <div class="row" style="margin-top:16px">${kapali
+        ? '<button class="btn" id="stToggle" type="button">Siteyi yeniden yayına al</button>'
+        : '<button class="btn danger" id="stToggle" type="button">Siteyi yayından kaldır</button>'}
+        <button class="btn ghost" id="stRefresh" type="button">Durumu yenile</button></div>
+      <p class="err" id="stErr"></p></div>
+    <div class="card"><h2>Nasıl çalışır?</h2><p class="mut small">
+      <b>Yayından kaldırınca:</b> sitenin tüm sayfaları (31 dil) ziyaretçiyi hemen bakım ekranına yönlendirir; fiyat, rezervasyon ve WhatsApp görünmez, arama motorlarına "dizine ekleme" denir.
+      Ardından birkaç dakika içinde sayfalar sunucudan da kaldırılır ve yedeklenir.<br><br>
+      <b>Yeniden yayına alınca:</b> ziyaretçiler hemen siteyi görür; sayfalar yedekten birkaç dakika içinde geri yüklenir.<br><br>
+      Panel, kur ve araç fotoğrafları bu süreçten etkilenmez.</p></div></div>`;
+  $("#stRefresh").onclick = () => render();
+  $("#stToggle").onclick = async () => {
+    const yeni = !kapali;
+    if (!confirm(yeni
+      ? "tuncviptransfer.com yayından kaldırılsın mı?\n\nZiyaretçiler hemen bakım ekranını görür; sayfalar birkaç dakika içinde sunucudan da kaldırılır."
+      : "tuncviptransfer.com yeniden yayına alınsın mı?\n\nZiyaretçiler hemen siteyi görür.")) return;
+    const btn = $("#stToggle"); btn.disabled = true; $("#stErr").textContent = "";
+    try {
+      const cur = await loadSettings();   // fiyatları ezmemek için en güncel ayarın üzerine yaz
+      const data = { ...cur.data, bakim: { kapali: yeni, zaman: new Date().toISOString(), kim: me.username } };
+      await rest("settings?id=eq.1", { method: "PATCH", body: { data } });
+      toast(yeni ? "Site yayından kaldırıldı. Ziyaretçiler bakım ekranını görüyor." : "Site yeniden yayında.");
+      render();
+    } catch (e) { $("#stErr").textContent = "Kaydedilemedi: " + e.message; btn.disabled = false; }
+  };
+};
+
 VIEWS.kur = async p => {
   await Promise.all([loadKur(), SETTINGS || loadSettings()]);
   if (!KUR) { p.innerHTML = '<p class="err">Kur bilgisi okunamadı.</p>'; return; }
@@ -310,7 +354,10 @@ VIEWS.fiyatlar = async p => {
     const bad = $$("input[data-k]", p).find(i => !(Number(i.value) >= 0) || i.value === "");
     if (bad) return $("#fErr").textContent = "Tüm alanlara 0 veya daha büyük bir sayı girin.";
     if (!(S.FORMULA.YUVARLA > 0) || !(S.TL_YUVARLA > 0) || !(S.KALABALIK.KAT >= 1)) return $("#fErr").textContent = "Yuvarlama tutarları 0'dan büyük, kalabalık çarpanı en az 1 olmalı.";
-    try { await rest("settings?id=eq.1", { method: "PATCH", body: { data: S, updated_at: new Date().toISOString(), updated_by: ses.uid } }); toast("Fiyatlar kaydedildi. Site birkaç saniye içinde yeni fiyatları gösterir."); render(); }
+    try {
+      const cur = await loadSettings();   // bu arada Site bölümünden yayın durumu değişmiş olabilir; onu koru
+      if (cur && cur.data && cur.data.bakim) S.bakim = cur.data.bakim; else delete S.bakim;
+      await rest("settings?id=eq.1", { method: "PATCH", body: { data: S, updated_at: new Date().toISOString(), updated_by: ses.uid } }); toast("Fiyatlar kaydedildi. Site birkaç saniye içinde yeni fiyatları gösterir."); render(); }
     catch (e) { $("#fErr").textContent = "Kaydedilemedi: " + e.message; }
   };
 };
