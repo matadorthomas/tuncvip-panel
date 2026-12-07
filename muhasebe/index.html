@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Tunç VIP Transfer · Muhasebe</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../panel.css?v=2026120901">
+<link rel="stylesheet" href="muhasebe.css?v=2026120901">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><b>TUNÇ</b><small>VIP TRANSFER · MUHASEBE</small></div>
+  <div class="who" id="who" hidden><a class="btn ghost sm" href="../#talepler">← Panel</a><span id="whoName"></span><span class="badge">Yönetici</span><button class="btn ghost sm" id="logout" type="button">Çıkış</button></div>
+</header>
+
+<main id="vLogin" class="login" hidden>
+  <form id="fLogin" class="card narrow" autocomplete="on">
+    <h1>Muhasebe girişi</h1>
+    <p class="mut small">Panel yönetici hesabınızla giriş yapın.</p>
+    <label><span>Kullanıcı adı</span><input name="username" id="lgUser" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+    <label><span>Şifre</span><input name="password" id="lgPass" type="password" autocomplete="current-password" required></label>
+    <button class="btn" type="submit">Giriş yap</button>
+    <p class="err" id="lgErr" role="alert"></p>
+  </form>
+</main>
+
+<main id="vApp" class="wide" hidden>
+  <nav class="tabs" id="tabs"></nav>
+  <section id="pane"></section>
+</main>
+
+<dialog id="dlg"><form id="dlgF" novalidate></form></dialog>
+<datalist id="dlMus"></datalist><datalist id="dlSof"></datalist><datalist id="dlFw"></datalist><datalist id="dlKat"></datalist>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="../config.js?v=2026120901"></script>
+<script src="../vendor/xlsx.mini.min.js"></script>
+<script src="muhasebe.js?v=2026120901"></script>
+</body>
+</html>

@@ -208,7 +208,7 @@ async function show() {
   const tabs = TABS[me.role];
   const want = (location.hash || "").slice(1);
   tab = tabs.some(t => t[0] === want) ? want : tabs[0][0];
-  $("#tabs").innerHTML = tabs.map(([k, l]) => `<button type="button" data-t="${k}" class="${k === tab ? "on" : ""}">${me.role === "b2b" ? t("tab_" + k) : l}</button>`).join("");
+  $("#tabs").innerHTML = tabs.map(([k, l]) => `<button type="button" data-t="${k}" class="${k === tab ? "on" : ""}">${me.role === "b2b" ? t("tab_" + k) : l}</button>`).join("") + (me.role === "admin" ? `<a class="btn ghost" href="muhasebe/" style="text-decoration:none;align-self:center">Muhasebe ↗</a>` : "");
   render();
 }
 $("#tabs").addEventListener("click", e => { const b = e.target.closest("button[data-t]"); if (!b) return; tab = b.dataset.t; history.replaceState(null, "", "#" + tab); $$("#tabs button").forEach(x => x.classList.toggle("on", x === b)); render(); });

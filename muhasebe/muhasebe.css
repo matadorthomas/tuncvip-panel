@@ -1,0 +1,29 @@
+/* Muhasebe sayfası: panel.css üzerine */
+main.wide{max-width:1500px}
+.who a.btn{text-decoration:none}
+.num{text-align:right;white-space:nowrap}
+.pos{color:var(--ok)}.neg{color:var(--bad)}
+.tbl.is td{padding:6px 5px;vertical-align:middle}
+.tbl.is input,.tbl.is select{padding:5px 7px;font-size:13px;border-radius:8px}
+.tbl.is input.nm{min-width:120px}
+.mc{display:flex;gap:3px;align-items:center}
+.mc input{width:84px;text-align:right}
+.mc select{width:58px;padding:5px 3px}
+.eq{display:block;font-size:11px;color:var(--mut);text-align:right;margin-top:2px}
+tr.ipt td{opacity:.45}
+tr.sum td{font-weight:800;border-top:1px solid var(--line);background:rgba(255,255,255,.03)}
+.job b{display:block;font-size:13px}.job span{display:block;font-size:12px;color:var(--mut)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px}
+.cards .card{padding:12px 14px}
+.cards .card small{display:block;color:var(--mut);font-weight:700;font-size:11.5px;letter-spacing:.4px;text-transform:uppercase}
+.cards .card b{font-size:20px}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:12px}
+.filters label{min-width:130px}
+.filters .chk{align-self:center}
+dialog{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:16px;padding:18px;width:min(760px,96vw);max-height:92vh;overflow:auto}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog.big{width:min(1000px,96vw)}
+dialog form{display:grid;gap:12px}
+dialog .mc input{width:auto;flex:1}
+dialog .mc select{width:70px}
+@media (max-width:720px){.mc input{width:70px}}
