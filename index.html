@@ -12,43 +12,44 @@
 <body>
 <header class="top">
   <div class="brand"><b>TUNÇ</b><small>VIP TRANSFER · PANEL</small></div>
-  <div class="who" id="who" hidden><span id="whoName"></span><span class="badge" id="whoRole"></span><button class="btn ghost sm" id="logout" type="button">Çıkış</button></div>
+  <select id="langSel" class="langsel" aria-label="Dil / Language"></select>
+  <div class="who" id="who" hidden><span id="whoName"></span><span class="badge" id="whoRole"></span><button class="btn ghost sm" id="logout" type="button" data-l="logout">Çıkış</button></div>
 </header>
 
 <!-- GİRİŞ -->
 <main id="vLogin" class="login" hidden>
   <form id="fLogin" class="card narrow" autocomplete="on">
-    <h1>Giriş</h1>
-    <label>Kullanıcı adı<input name="username" id="lgUser" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
-    <label>Şifre<input name="password" id="lgPass" type="password" autocomplete="current-password" required></label>
-    <label class="chk"><input type="checkbox" id="lgRemember" checked> <span>Bu cihazda oturumum açık kalsın <span class="mut">(ortak bilgisayarda işareti kaldırın)</span></span></label>
-    <button class="btn" type="submit">Giriş yap</button>
+    <h1 data-l="login_h">Giriş</h1>
+    <label><span data-l="f_user">Kullanıcı adı</span><input name="username" id="lgUser" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+    <label><span data-l="f_pass">Şifre</span><input name="password" id="lgPass" type="password" autocomplete="current-password" required></label>
+    <label class="chk"><input type="checkbox" id="lgRemember" checked> <span><span data-l="remember">Bu cihazda oturumum açık kalsın</span> <span class="mut" data-l="remember_hint">(ortak bilgisayarda işareti kaldırın)</span></span></label>
+    <button class="btn" type="submit" data-l="login_btn">Giriş yap</button>
     <p class="err" id="lgErr" role="alert"></p>
-    <button class="btn ghost" id="toSignup" type="button">Üye ol</button>
+    <button class="btn ghost" id="toSignup" type="button" data-l="to_signup">Üye ol</button>
   </form>
 </main>
 
 <!-- ÜYELİK BAŞVURUSU -->
 <main id="vSignup" class="login" hidden>
   <form id="fSignup" class="card narrow" autocomplete="off" novalidate>
-    <h1>Üye ol</h1>
-    <p class="mut small">Acente ve işletmeler (otel, restoran vb.) için. Başvurunuz onaylandığında aynı kullanıcı adı ve şifreyle giriş yapabilirsiniz.</p>
-    <label>Tür<select id="suKind" required><option value="acente">Acente</option><option value="isletme">İşletme (otel, restoran vb.)</option></select></label>
-    <label>Firma adı<input id="suCompany" maxlength="120" required></label>
-    <label>Yetkili adı soyadı<input id="suContact" maxlength="80" autocomplete="name" required></label>
-    <label>Telefon<input id="suPhone" type="tel" maxlength="20" placeholder="+90 5xx xxx xx xx" autocomplete="tel" required></label>
-    <label>E-posta (talep ve teklif bildirimleri için)<input id="suEmail" type="email" maxlength="120" autocomplete="email" required></label>
-    <label>Kullanıcı adı<input id="suUser" maxlength="30" autocapitalize="none" spellcheck="false" placeholder="ornek.otel" required></label>
-    <label>Şifre (en az 10 karakter)<input id="suPass" type="password" minlength="10" maxlength="72" autocomplete="new-password" required></label>
+    <h1 data-l="su_h">Üye ol</h1>
+    <p class="mut small" data-l="su_intro">Acente ve işletmeler (otel, restoran vb.) için. Başvurunuz onaylandığında aynı kullanıcı adı ve şifreyle giriş yapabilirsiniz.</p>
+    <label><span data-l="su_kind">Tür</span><select id="suKind" required><option value="acente" data-l="kind_acente">Acente</option><option value="isletme" data-l="su_kind_isletme">İşletme (otel, restoran vb.)</option></select></label>
+    <label><span data-l="su_company">Firma adı</span><input id="suCompany" maxlength="120" required></label>
+    <label><span data-l="su_contact">Yetkili adı soyadı</span><input id="suContact" maxlength="80" autocomplete="name" required></label>
+    <label><span data-l="su_phone">Telefon</span><input id="suPhone" type="tel" maxlength="20" placeholder="+90 5xx xxx xx xx" autocomplete="tel" required></label>
+    <label><span data-l="su_email">E-posta (talep ve teklif bildirimleri için)</span><input id="suEmail" type="email" maxlength="120" autocomplete="email" required></label>
+    <label><span data-l="f_user">Kullanıcı adı</span><input id="suUser" maxlength="30" autocapitalize="none" spellcheck="false" placeholder="ornek.otel" required></label>
+    <label><span data-l="su_pass">Şifre (en az 10 karakter)</span><input id="suPass" type="password" minlength="10" maxlength="72" autocomplete="new-password" required></label>
     <label class="hp" aria-hidden="true">Web sitesi<input id="suWeb" tabindex="-1" autocomplete="off"></label>
-    <label class="chk"><input type="checkbox" id="suKvkk"> <span>Bilgilerimin üyelik başvurusunun değerlendirilmesi ve transfer organizasyonu için işlenmesine ilişkin <a href="#" id="kvkkOpen">aydınlatma metnini</a> okudum.</span></label>
+    <label class="chk"><input type="checkbox" id="suKvkk"> <span data-lh="su_kvkk_html">Bilgilerimin üyelik başvurusunun değerlendirilmesi ve transfer organizasyonu için işlenmesine ilişkin <a href="#" id="kvkkOpen">aydınlatma metnini</a> okudum.</span></label>
     <div class="note small" id="kvkkText" hidden>
-      <b>Kişisel verilerin işlenmesi (kısa bilgilendirme)</b><br>
-      Tunç VIP Transfer olarak bu formda verdiğiniz firma, yetkili, telefon ve kullanıcı adı bilgilerini yalnızca üyelik başvurunuzu değerlendirmek, hesabınızı yönetmek ve sizinle iletişim kurmak için işleriz. Bilgileriniz üçüncü kişilerle paylaşılmaz; veriler AB (Frankfurt) bölgesindeki veritabanı hizmet sağlayıcımızda saklanır. Bilgilerinizin düzeltilmesini veya silinmesini istediğinizde bize WhatsApp veya telefonla ulaşabilirsiniz.
+      <b data-l="kvkk_title">Kişisel verilerin işlenmesi (kısa bilgilendirme)</b><br>
+      <span data-l="kvkk_body">Tunç VIP Transfer olarak bu formda verdiğiniz firma, yetkili, telefon, e-posta ve kullanıcı adı bilgilerini yalnızca üyelik başvurunuzu değerlendirmek, hesabınızı yönetmek ve sizinle iletişim kurmak için işleriz. Bilgileriniz üçüncü kişilerle paylaşılmaz; veriler AB (Frankfurt) bölgesindeki veritabanı hizmet sağlayıcımızda saklanır. Bilgilerinizin düzeltilmesini veya silinmesini istediğinizde bize WhatsApp veya telefonla ulaşabilirsiniz.</span>
     </div>
-    <button class="btn" type="submit">Başvuruyu gönder</button>
+    <button class="btn" type="submit" data-l="su_send">Başvuruyu gönder</button>
     <p class="err" id="suErr" role="alert"></p>
-    <button class="btn ghost" id="toLogin" type="button">← Girişe dön</button>
+    <button class="btn ghost" id="toLogin" type="button" data-l="to_login">← Girişe dön</button>
   </form>
 </main>
 
@@ -61,6 +62,7 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="config.js"></script>
+<script src="i18n.js"></script>
 <script src="panel.js"></script>
 </body>
 </html>

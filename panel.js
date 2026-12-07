@@ -4,10 +4,26 @@ const C = PANEL_CONFIG;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const eur = n => new Intl.NumberFormat("tr-TR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(n || 0);
-const money = (n, cur) => new Intl.NumberFormat("tr-TR", { style: "currency", currency: cur, maximumFractionDigits: 0 }).format(n || 0);
-const dateTR = d => d ? new Date(d + (d.length === 10 ? "T12:00" : "")).toLocaleDateString("tr-TR") : "";
-const dtTR = d => d ? new Date(d).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) : "";
+/* ================= DİL (i18n.js) =================
+   Acente ekranları TR/EN/RU/UK; yönetici ekranları Türkçe. Giriş yapmış acentede profildeki dil geçerlidir
+   (e-postalar da o dilde gider); giriş öncesinde bu cihazdaki seçim, o da yoksa tarayıcı dili. */
+const LANG_KEY = "tvp_lang";
+const okLang = l => Object.prototype.hasOwnProperty.call(LANGS, l);
+const deviceLang = () => {
+  const saved = localStorage.getItem(LANG_KEY); if (okLang(saved)) return saved;
+  for (const l of navigator.languages || [navigator.language || ""]) { const k = String(l).slice(0, 2).toLowerCase(); if (okLang(k)) return k; }
+  return "en";
+};
+let LANG = "tr", LOC = "tr-TR", langPicked = false;
+// t("anahtar", {ad: değer}): değerler olduğu gibi eklenir; HTML'e girecekse çağıran esc() ile verir
+const t = (k, v) => { let s = (I18N[LANG] && I18N[LANG][k]) ?? I18N.tr[k] ?? k; if (v && typeof s === "string") s = s.replace(/\{(\w+)\}/g, (m, n) => v[n] ?? m); return s; };
+const eur = n => new Intl.NumberFormat(LOC, { style: "currency", currency: "EUR", currencyDisplay: "narrowSymbol", maximumFractionDigits: 0 }).format(n || 0);
+const money = (n, cur) => new Intl.NumberFormat(LOC, { style: "currency", currency: cur, currencyDisplay: "narrowSymbol", maximumFractionDigits: 0 }).format(n || 0);
+const dateTR = d => d ? new Date(d + (d.length === 10 ? "T12:00" : "")).toLocaleDateString(LOC) : "";
+const dtTR = d => d ? new Date(d).toLocaleString(LOC, { dateStyle: "short", timeStyle: "short" }) : "";
+// Tunç'a giden WhatsApp mesajları her zaman Türkçe
+const eurTr = n => new Intl.NumberFormat("tr-TR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(n || 0);
+const dateTr = d => d ? new Date(d + "T12:00").toLocaleDateString("tr-TR") : "";
 const fold = s => String(s || "").toLocaleLowerCase("tr").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ı/g, "i");
 function toast(msg, bad) { const t = $("#toast"); t.textContent = msg; t.className = "toast" + (bad ? " bad" : ""); t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, bad ? 6000 : 3000); }
 const photoUrl = p => /^https?:/.test(p) ? p : C.SITE + "/" + p.replace(/^\//, "");
@@ -79,8 +95,8 @@ async function login(username, password, remember = true) {
 }
 async function logout(expired) {
   if (ses && !expired) { try { await fetch(C.SUPABASE_URL + "/auth/v1/logout", { method: "POST", headers: { apikey: C.SUPABASE_KEY, Authorization: "Bearer " + ses.access_token } }); } catch {} }
-  saveSes(null); me = null; show();
-  if (expired) $("#lgErr").textContent = "Oturum süresi doldu, lütfen tekrar giriş yapın.";
+  saveSes(null); me = null; setLang(deviceLang()); show();
+  if (expired) $("#lgErr").textContent = t("expired");
 }
 
 /* ================= ORTAK VERİ ================= */
@@ -98,17 +114,26 @@ function loadVeri() {
   }));
 }
 /* Sitedeki mesafe modeliyle aynı (index.html: items(), km()) */
-let ITEMS = [], BYID = {};
+let ITEMS = [], BYID = {}, PL_TR = {};
 function buildItems() {
   BYID = Object.fromEntries(PLACES.map(p => [p.id, p]));
-  const R = id => (BYID[id] && BYID[id].n.tr) || id;
-  ITEMS = PLACES.map(p => ({ key: p.id, label: p.n.tr || p.n.en, sub: p.t === "air" ? "Havalimanı" : "Bölge", place: p, w: 0 }));
-  HOTELS.forEach(([h, r, la, lo, ru, inf], i) => BYID[r] && ITEMS.push({ key: "h:" + i, label: h, alt: ru, sub: R(r) + (inf ? " · " + inf : ""), place: BYID[r], w: 1 }));
-  RESTAURANTS.forEach(([h, r, la, lo, ru, inf], i) => BYID[r] && ITEMS.push({ key: "r:" + i, label: h, alt: ru, sub: R(r) + (inf ? " · " + inf : ""), place: BYID[r], w: 2 }));
-  POIS.forEach(([h, r, la, lo, ru, k, ex], i) => { const b = BYID[r]; if (b) ITEMS.push({ key: "p:" + i, label: h, alt: ru, sub: R(r) + " · " + ((POI_KIND.tr || {})[k] || k), place: ex ? { id: "p:" + i, pos: b.pos, spur: b.spur + ex } : b, w: 2 }); });
-  ITEMS.forEach(it => it.f = fold(it.label + " " + (it.alt || "")));
+  PL_TR = Object.fromEntries(PLACES.map(p => [p.n.tr || p.n.en, p]));
+  // label: talebe kaydedilen (Türkçe) ad; ekranda itemLabel/itemSub seçili dilde gösterir. Arama her dildeki adla çalışır.
+  ITEMS = PLACES.map(p => ({ key: p.id, label: p.n.tr || p.n.en, air: p.t === "air", place: p, w: 0 }));
+  HOTELS.forEach(([h, r, la, lo, ru, inf], i) => BYID[r] && ITEMS.push({ key: "h:" + i, label: h, alt: ru, reg: r, inf, place: BYID[r], w: 1 }));
+  RESTAURANTS.forEach(([h, r, la, lo, ru, inf], i) => BYID[r] && ITEMS.push({ key: "r:" + i, label: h, alt: ru, reg: r, inf, place: BYID[r], w: 2 }));
+  POIS.forEach(([h, r, la, lo, ru, k, ex], i) => { const b = BYID[r]; if (b) ITEMS.push({ key: "p:" + i, label: h, alt: ru, reg: r, pk: k, place: ex ? { id: "p:" + i, pos: b.pos, spur: b.spur + ex } : b, w: 2 }); });
+  ITEMS.forEach(it => it.f = fold([it.label, it.alt || "", ...(it.w === 0 ? Object.values(it.place.n || {}) : [])].join(" ")));
   return ITEMS;
 }
+const placeName = p => (p && p.n && (p.n[LANG] || p.n.en || p.n.tr)) || "";   // veri.js'te Ukraynaca ad yok → İngilizce
+// Talepte kayıtlı (Türkçe) yer adı seçili dilde gösterilir; listede olmayan (otel, serbest metin) olduğu gibi kalır
+const placeDisp = s => PL_TR[s] ? placeName(PL_TR[s]) : s;
+const route = r => `${esc(placeDisp(r.pickup))} → ${esc(placeDisp(r.dropoff))}`;
+const pct = n => LANG === "tr" ? "%" + (+n).toLocaleString(LOC) : (+n).toLocaleString(LOC) + "%";
+const itemLabel = it => it.w === 0 ? placeName(it.place) : it.label;
+const itemSub = it => it.w === 0 ? t(it.air ? "airport" : "region")
+  : placeName(BYID[it.reg]) + (it.inf ? " · " + it.inf : "") + (it.pk ? " · " + ((POI_KIND[LANG] || POI_KIND.en || POI_KIND.tr || {})[it.pk] || it.pk) : "");
 function km(a, b) {
   if (!a || !b) return null;
   const pa = a.place.pos, pb = b.place.pos, S = C.KISAYOL;
@@ -131,11 +156,13 @@ function conv(e, cur) {
 }
 const triple = e => KUR ? `${eur(e)} <small>· ${money(conv(e, "TRY"), "TRY")} · ${money(conv(e, "USD"), "USD")}</small>` : eur(e);
 
+// EX_NAMES / STATUS / KINDS seçili dile göre setLang() ile doldurulur (yönetici ekranı Object.entries ile de kullanır)
 const EX_NAMES = { champ: "Şampanya", wine: "Şarap", flower: "Çiçek buketi", ps5: "PS5", snack: "Snack sepeti", soft: "Soft içecek kovası" };
+const EX_TR = { ...EX_NAMES };
 const STATUS = { teklif_bekliyor: "Teklif bekliyor", teklif: "Teklif verildi", bekliyor: "Kabul edildi", onaylandi: "Onaylandı", tamamlandi: "Tamamlandı", iptal: "İptal" };
 // B2B hesap türleri (acente / işletme): yetkileri aynı, yalnızca etiket ve süzme için (sql/003_hesap_turu.sql)
 const KINDS = { acente: "Acente", isletme: "İşletme" };
-const kindOf = u => (u && u.role === "admin") ? "Yönetici" : KINDS[u && u.kind] || "Acente";
+const kindOf = u => (u && u.role === "admin") ? t("kind_admin") : KINDS[u && u.kind] || KINDS.acente;
 const kindOpts = sel => Object.entries(KINDS).map(([k, l]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${l}</option>`).join("");
 const stBadge = s => `<span class="st st-${esc(s)}">${esc(STATUS[s] || s)}</span>`;
 const TYPES = { fo_sedan: "Sedan", fo_van: "VIP minivan", fo_bus: "VIP minibüs" };
@@ -167,19 +194,20 @@ let tab = null;
 async function show() {
   const logged = !!(ses && me);
   $("#vLogin").hidden = logged; $("#vSignup").hidden = true; $("#vApp").hidden = !logged; $("#who").hidden = !logged;
+  $("#langSel").hidden = logged && me.role === "admin";
   if (!logged) { setTimeout(() => $("#lgUser").focus(), 50); return; }
   $("#whoName").textContent = me.company ? `${me.username} · ${me.company}` : me.username;
   $("#whoRole").textContent = kindOf(me);
   const tabs = TABS[me.role];
   const want = (location.hash || "").slice(1);
   tab = tabs.some(t => t[0] === want) ? want : tabs[0][0];
-  $("#tabs").innerHTML = tabs.map(([k, l]) => `<button type="button" data-t="${k}" class="${k === tab ? "on" : ""}">${l}</button>`).join("");
+  $("#tabs").innerHTML = tabs.map(([k, l]) => `<button type="button" data-t="${k}" class="${k === tab ? "on" : ""}">${me.role === "b2b" ? t("tab_" + k) : l}</button>`).join("");
   render();
 }
 $("#tabs").addEventListener("click", e => { const b = e.target.closest("button[data-t]"); if (!b) return; tab = b.dataset.t; history.replaceState(null, "", "#" + tab); $$("#tabs button").forEach(x => x.classList.toggle("on", x === b)); render(); });
 async function render() {
-  const p = $("#pane"); p.onclick = p.onchange = null; p.innerHTML = '<p class="mut">Yükleniyor…</p>';
-  try { await VIEWS[tab](p); } catch (e) { p.innerHTML = `<p class="err">Yüklenemedi: ${esc(e.message)}</p>`; }
+  const p = $("#pane"); p.onclick = p.onchange = null; p.innerHTML = `<p class="mut">${t("loading")}</p>`;
+  try { await VIEWS[tab](p); } catch (e) { p.innerHTML = `<p class="err">${t("load_err", { e: esc(e.message) })}</p>`; }
 }
 
 async function boot() {
@@ -189,12 +217,18 @@ async function boot() {
       const [p] = await rest(`profiles?select=*&id=eq.${ses.uid}`);
       if (!p || !p.active) {
         await logout();
-        $("#lgErr").textContent = !p ? "Bu hesabın panel yetkisi yok." : p.approved === false ? "Başvurunuz henüz onaylanmadı. Onaylandığında bu bilgilerle giriş yapabilirsiniz." : "Hesabınız dondurulmuş. Lütfen bizimle iletişime geçin.";
+        $("#lgErr").textContent = t(!p ? "no_access" : p.approved === false ? "not_approved" : "frozen");
         return;
       }
       me = p;
+      if (p.role !== "b2b") setLang("tr");                    // yönetici ekranları Türkçe
+      else if (okLang(p.lang)) {
+        // Giriş ekranında dil seçildiyse profile yazılır (e-postalar o dilde gider); yoksa profildeki dil kullanılır
+        if (langPicked && p.lang !== LANG) rest("rpc/dil_ayarla", { method: "POST", body: { p_lang: LANG } }).then(() => p.lang = LANG).catch(() => {});
+        else { setLang(p.lang); localStorage.setItem(LANG_KEY, p.lang); }
+      }
     } catch (e) {
-      if (e instanceof TypeError) { show(); $("#lgErr").textContent = "İnternet bağlantısı kurulamadı. Bağlantı gelince sayfayı yenileyin; oturumunuz açık kalır."; return; }
+      if (e instanceof TypeError) { show(); $("#lgErr").textContent = t("offline"); return; }
       if (ses) saveSes(null);
     }
   }
@@ -203,36 +237,57 @@ async function boot() {
 $("#fLogin").addEventListener("submit", async e => {
   e.preventDefault(); const b = e.submitter || $("#fLogin button"); b.disabled = true; $("#lgErr").textContent = "";
   try { await login($("#lgUser").value, $("#lgPass").value, $("#lgRemember").checked); $("#lgPass").value = ""; await boot(); }
-  catch (er) { $("#lgErr").textContent = er.status === 400 ? "Kullanıcı adı veya şifre hatalı." : "Giriş yapılamadı: " + er.message; }
+  catch (er) { $("#lgErr").textContent = er.status === 400 ? t("bad_login") : t("login_fail", { e: er.message }); }
   finally { b.disabled = false; }
 });
 $("#logout").onclick = () => logout();
+
+function setLang(l) {
+  LANG = okLang(l) ? l : "tr"; LOC = LOCALES[LANG]; document.documentElement.lang = LANG;
+  Object.keys(STATUS).forEach(k => STATUS[k] = t("st_" + k));
+  Object.keys(EX_NAMES).forEach(k => EX_NAMES[k] = t("ex_" + k));
+  Object.keys(KINDS).forEach(k => KINDS[k] = t("kind_" + k));
+  $$("[data-l]").forEach(e => e.textContent = t(e.dataset.l));
+  $$("[data-lh]").forEach(e => e.innerHTML = t(e.dataset.lh));    // yalnızca i18n.js'teki sabit HTML
+  const sel = $("#langSel"); if (sel) sel.value = LANG;
+}
+$("#langSel").innerHTML = Object.entries(LANGS).map(([k, l]) => `<option value="${k}">${l}</option>`).join("");
+$("#langSel").onchange = async e => {
+  const l = e.target.value; langPicked = true; localStorage.setItem(LANG_KEY, l); setLang(l);
+  if (me && me.role === "b2b") {
+    try { await rest("rpc/dil_ayarla", { method: "POST", body: { p_lang: l } }); me.lang = l; } catch {}
+    show();
+  }
+};
 
 /* ================= ÜYELİK BAŞVURUSU ================= */
 const swap = signup => { $("#vLogin").hidden = signup; $("#vSignup").hidden = !signup; $("#lgErr").textContent = $("#suErr").textContent = ""; setTimeout(() => $(signup ? "#suCompany" : "#lgUser").focus(), 50); };
 $("#toSignup").onclick = () => swap(true);
 $("#toLogin").onclick = () => swap(false);
-$("#kvkkOpen").onclick = e => { e.preventDefault(); $("#kvkkText").hidden = !$("#kvkkText").hidden; };
+document.addEventListener("click", e => { if (!e.target.closest("#kvkkOpen")) return; e.preventDefault(); $("#kvkkText").hidden = !$("#kvkkText").hidden; });  // bağlantı dil değişince yeniden oluşur
+// Sunucu (basvuru) Türkçe hata döndürür; bilinen iletiler seçili dile çevrilir
+const SRV_ERR = { "Bu kullanıcı adı alınmış; başka bir ad seçin.": "srv_taken", "Şu an çok sayıda başvuru var; lütfen daha sonra tekrar deneyin veya bizi arayın.": "srv_busy", "Başvuru şu an alınamıyor.": "srv_closed" };
+const srvErr = m => { if (!m) return t("su_fail"); const k = SRV_ERR[m] || Object.keys(I18N.tr).find(k => /^v_/.test(k) && I18N.tr[k] === m); return k ? t(k) : LANG === "tr" ? m : t("su_fail"); };
 $("#fSignup").addEventListener("submit", async e => {
   e.preventDefault(); const b = e.submitter || $("#fSignup button[type=submit]"); $("#suErr").textContent = "";
   const v = id => $(id).value.trim();
-  const body = { kind: $("#suKind").value, company: v("#suCompany"), contact: v("#suContact"), phone: v("#suPhone"), email: v("#suEmail").toLowerCase(), username: v("#suUser").toLowerCase(), password: $("#suPass").value, kvkk: $("#suKvkk").checked, website: $("#suWeb").value };
+  const body = { kind: $("#suKind").value, company: v("#suCompany"), contact: v("#suContact"), phone: v("#suPhone"), email: v("#suEmail").toLowerCase(), username: v("#suUser").toLowerCase(), password: $("#suPass").value, kvkk: $("#suKvkk").checked, website: $("#suWeb").value, lang: LANG };
   // Sunucu da aynı kuralları denetler; burada yalnızca hızlı uyarı
-  if (body.company.length < 2) return $("#suErr").textContent = "Firma adını yazın.";
-  if (body.contact.length < 2) return $("#suErr").textContent = "Yetkili adını yazın.";
-  if (!/^\+?[0-9 ()-]{7,20}$/.test(body.phone)) return $("#suErr").textContent = "Geçerli bir telefon numarası yazın.";
-  if (!okEmail(body.email)) return $("#suErr").textContent = "Geçerli bir e-posta adresi yazın.";
-  if (!/^[a-z0-9._-]{3,30}$/.test(body.username)) return $("#suErr").textContent = "Kullanıcı adı 3–30 karakter olmalı: küçük harf, rakam, nokta, tire, alt çizgi.";
-  if (body.password.length < 10) return $("#suErr").textContent = "Şifre en az 10 karakter olmalı.";
-  if (!body.kvkk) return $("#suErr").textContent = "Aydınlatma metnini onaylayın.";
+  if (body.company.length < 2) return $("#suErr").textContent = t("v_company");
+  if (body.contact.length < 2) return $("#suErr").textContent = t("v_contact");
+  if (!/^\+?[0-9 ()-]{7,20}$/.test(body.phone)) return $("#suErr").textContent = t("v_phone");
+  if (!okEmail(body.email)) return $("#suErr").textContent = t("v_email");
+  if (!/^[a-z0-9._-]{3,30}$/.test(body.username)) return $("#suErr").textContent = t("v_user");
+  if (body.password.length < 10) return $("#suErr").textContent = t("v_pass");
+  if (!body.kvkk) return $("#suErr").textContent = t("v_kvkk");
   b.disabled = true;
   try {
     const r = await fetch(C.SUPABASE_URL + "/functions/v1/basvuru", { method: "POST", headers: { apikey: C.SUPABASE_KEY, Authorization: "Bearer " + C.SUPABASE_KEY, "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || "Başvuru gönderilemedi.");
+    if (!r.ok) throw new Error(srvErr(d.error));
     $("#fSignup").reset(); $("#kvkkText").hidden = true; swap(false);
     $("#lgUser").value = body.username;
-    $("#lgErr").innerHTML = '<span class="ok">Başvurunuz alındı. Onaylandığında bu kullanıcı adı ve şifreyle giriş yapabilirsiniz.</span>';
+    $("#lgErr").innerHTML = `<span class="ok">${esc(t("su_ok"))}</span>`;
   } catch (er) { $("#suErr").textContent = er.message; }
   finally { b.disabled = false; }
 });
@@ -287,36 +342,36 @@ VIEWS.site = async p => {
 
 VIEWS.kur = async p => {
   await Promise.all([loadKur(), SETTINGS || loadSettings()]);
-  if (!KUR) { p.innerHTML = '<p class="err">Kur bilgisi okunamadı.</p>'; return; }
+  if (!KUR) { p.innerHTML = `<p class="err">${t("kur_none")}</p>`; return; }
   const R = SETTINGS.data.TL_YUVARLA || 100;
   p.innerHTML = `<div class="grid g2">
-    <div class="card"><h2>TCMB kuru</h2><div class="kv">
-      <b>Tarih</b><span>${esc(KUR.tarih)} (bülten ${esc(KUR.bulten || "–")})</span>
-      <b>1 €</b><span>${KUR.EUR.toLocaleString("tr-TR", { minimumFractionDigits: 4 })} ₺</span>
-      <b>1 $</b><span>${KUR.USD.toLocaleString("tr-TR", { minimumFractionDigits: 4 })} ₺</span>
-      <b>€ / $</b><span>${(KUR.EUR / KUR.USD).toLocaleString("tr-TR", { maximumFractionDigits: 4 })}</span>
-      <b>Kaynak</b><span>${esc(KUR.kaynak || "TCMB")} · her gün otomatik güncellenir</span></div></div>
-    <div class="card"><h2>Çevirici</h2>
-      <label>Tutar (€)<input id="kvIn" type="number" min="0" step="1" value="100"></label>
+    <div class="card"><h2>${t("kur_h")}</h2><div class="kv">
+      <b>${t("kur_date")}</b><span>${esc(KUR.tarih)} (${esc(t("kur_bulletin", { b: KUR.bulten || "–" }))})</span>
+      <b>1 €</b><span>${KUR.EUR.toLocaleString(LOC, { minimumFractionDigits: 4 })} ₺</span>
+      <b>1 $</b><span>${KUR.USD.toLocaleString(LOC, { minimumFractionDigits: 4 })} ₺</span>
+      <b>€ / $</b><span>${(KUR.EUR / KUR.USD).toLocaleString(LOC, { maximumFractionDigits: 4 })}</span>
+      <b>${t("kur_source")}</b><span>${esc(KUR.kaynak || "TCMB")} · ${t("kur_auto")}</span></div></div>
+    <div class="card"><h2>${t("conv_h")}</h2>
+      <label>${t("conv_amount")}<input id="kvIn" type="number" min="0" step="1" value="100"></label>
       <p class="price" id="kvOut" style="margin:12px 0 4px"></p>
-      <p class="mut small">TL tutarlar bir üst ${R} ₺'ye yuvarlanır; $ en yakın 1 $'a.</p></div></div>`;
+      <p class="mut small">${esc(t("conv_note", { r: R }))}</p></div></div>`;
   const f = () => { const v = +$("#kvIn").value || 0; $("#kvOut").innerHTML = `${money(conv(v, "TRY"), "TRY")} <small>· ${money(conv(v, "USD"), "USD")}</small>`; };
   $("#kvIn").oninput = f; f();
 };
 
 /* ---------- Hesabım ---------- */
 VIEWS.hesap = async p => {
-  p.innerHTML = `<div class="card narrow"><h2>Şifre değiştir</h2>
-    <p class="mut small">Kullanıcı adı: <b>${esc(me.username)}</b>${me.role === "b2b" ? ` · İndirim oranınız: <b>%${(+me.discount_pct).toLocaleString("tr-TR")}</b><br>Bildirim e-postası: <b>${esc(me.email || "kayıtlı değil")}</b> <span class="mut">(değiştirmek için bize yazın)</span>` : ""}</p>
-    <label>Yeni şifre<input id="pw1" type="password" autocomplete="new-password" minlength="10"></label>
-    <label>Yeni şifre (tekrar)<input id="pw2" type="password" autocomplete="new-password"></label>
-    <button class="btn" id="pwSave" type="button">Şifreyi değiştir</button><p class="err" id="pwErr"></p></div>`;
+  p.innerHTML = `<div class="card narrow"><h2>${t("pw_h")}</h2>
+    <p class="mut small">${t("acc_user")}: <b>${esc(me.username)}</b>${me.role === "b2b" ? ` · ${t("acc_disc")}: <b>${pct(me.discount_pct)}</b><br>${t("acc_email")}: <b>${esc(me.email || t("acc_noemail"))}</b> <span class="mut">${t("acc_email_hint")}</span>` : ""}</p>
+    <label>${t("pw_new")}<input id="pw1" type="password" autocomplete="new-password" minlength="10"></label>
+    <label>${t("pw_new2")}<input id="pw2" type="password" autocomplete="new-password"></label>
+    <button class="btn" id="pwSave" type="button">${t("pw_btn")}</button><p class="err" id="pwErr"></p></div>`;
   $("#pwSave").onclick = async () => {
     const a = $("#pw1").value, b = $("#pw2").value; $("#pwErr").textContent = "";
-    if (a.length < 10) return $("#pwErr").textContent = "Şifre en az 10 karakter olmalı.";
-    if (a !== b) return $("#pwErr").textContent = "Şifreler aynı değil.";
-    try { await api("/auth/v1/user", { method: "PUT", body: { password: a } }); $("#pw1").value = $("#pw2").value = ""; toast("Şifre değiştirildi."); }
-    catch (e) { $("#pwErr").textContent = "Değiştirilemedi: " + e.message; }
+    if (a.length < 10) return $("#pwErr").textContent = t("pw_short");
+    if (a !== b) return $("#pwErr").textContent = t("pw_diff");
+    try { await api("/auth/v1/user", { method: "PUT", body: { password: a } }); $("#pw1").value = $("#pw2").value = ""; toast(t("pw_ok")); }
+    catch (e) { $("#pwErr").textContent = t("pw_fail", { e: e.message }); }
   };
 };
 
@@ -540,8 +595,8 @@ VIEWS.kullanicilar = async p => {
 const OPEN = ["teklif_bekliyor", "teklif"];                       // toplu talebin teklif aşaması
 const isOpenBatch = r => OPEN.includes(r.status);              // teklif aşamasındaki talepler (tek talep = tek satırlık grup)
 const priceOf = r => r.final_eur != null ? +r.final_eur : r.net_eur != null ? +r.net_eur : null;
-const priceCell = r => priceOf(r) == null ? "–" : r.final_eur != null ? `<b>${eur(r.final_eur)}</b><div class="mut small">kesin</div>` : `<b>≈ ${eur(r.net_eur)}</b><div class="mut small">yaklaşık</div>`;
-const tripCell = r => `<b>${dateTR(r.trip_date)}</b> ${esc(r.trip_time || "")}<div class="mut small">${r.flight ? "Uçuş " + esc(r.flight) + " · " : ""}${r.pax} kişi${r.round_trip ? " · Gidiş-dönüş" : ""}</div>`;
+const priceCell = r => priceOf(r) == null ? "–" : r.final_eur != null ? `<b>${eur(r.final_eur)}</b><div class="mut small">${t("p_final")}</div>` : `<b>≈ ${eur(r.net_eur)}</b><div class="mut small">${t("p_approx")}</div>`;
+const tripCell = r => `<b>${dateTR(r.trip_date)}</b> ${esc(r.trip_time || "")}<div class="mut small">${r.flight ? t("trip_flight", { f: esc(r.flight) }) + " · " : ""}${t("trip_pax", { n: r.pax })}${r.round_trip ? " · " + t("round_trip") : ""}</div>`;
 // Telefonu wa.me biçimine çevir (TR numaraları için 90 ekler)
 const waNum = s => { const d = String(s || "").replace(/\D/g, ""); if (d.length < 10) return ""; return d.length === 10 ? "90" + d : d.startsWith("0") ? "9" + d : d; };
 const groupBatches = rq => { const g = {}; rq.filter(isOpenBatch).forEach(r => (g[r.batch_id] ||= []).push(r)); Object.values(g).forEach(a => a.sort((x, y) => x.trip_date.localeCompare(y.trip_date) || x.id - y.id)); return g; };
@@ -649,50 +704,49 @@ VIEWS.talepler = async p => {
 /* ---------- Taleplerim (acente) ---------- */
 const DRIVER_OK = ["onaylandi", "tamamlandi"];
 const driverCell = r => {
-  if (!DRIVER_OK.includes(r.status)) return r.status === "bekliyor" ? '<span class="mut small">Araç ve şoför atanınca burada görünür.</span>' : "";
+  if (!DRIVER_OK.includes(r.status)) return r.status === "bekliyor" ? `<span class="mut small">${t("drv_wait")}</span>` : "";
   const n = waNum(r.driver_phone);
-  return `${r.plate ? `<b>${esc(r.plate)}</b>` : ""}${r.driver_name ? `<div>${esc(r.driver_name)}</div>` : ""}${r.driver_phone ? `<div><a href="tel:${esc(r.driver_phone.replace(/[^\d+]/g, ""))}">${esc(r.driver_phone)}</a>${n ? ` · <a href="https://wa.me/${n}" target="_blank" rel="noopener">WhatsApp</a>` : ""}</div>` : ""}${r.admin_note ? `<div class="mut small">${esc(r.admin_note)}</div>` : ""}` || '<span class="mut small">Bilgi yakında eklenecek.</span>';
+  return `${r.plate ? `<b>${esc(r.plate)}</b>` : ""}${r.driver_name ? `<div>${esc(r.driver_name)}</div>` : ""}${r.driver_phone ? `<div><a href="tel:${esc(r.driver_phone.replace(/[^\d+]/g, ""))}">${esc(r.driver_phone)}</a>${n ? ` · <a href="https://wa.me/${n}" target="_blank" rel="noopener">WhatsApp</a>` : ""}</div>` : ""}${r.admin_note ? `<div class="mut small">${esc(r.admin_note)}</div>` : ""}` || `<span class="mut small">${t("drv_soon")}</span>`;
 };
 VIEWS.taleplerim = async p => {
-  const rq = await rest("requests?select=*&order=trip_date.desc,id.desc&limit=1000");
+  const [rq] = await Promise.all([rest("requests?select=*&order=trip_date.desc,id.desc&limit=1000"), loadVeri().catch(() => null)]);
   const groups = groupBatches(rq), G = Object.entries(groups), single = rq.filter(r => !isOpenBatch(r));
   p.innerHTML = `${G.map(([bid, rows]) => {
       const sent = rows.every(r => r.status === "teklif"), tot = rows.reduce((a, r) => a + (+r.final_eur || 0), 0);
-      return `<div class="card sec"><div class="row sec"><h3 style="margin:0">${rows.length > 1 ? `Toplu talep · ${rows.length} transfer` : `Talep #${rows[0].id}`}</h3><span class="mut small">${dtTR(rows[0].created_at)}</span><span class="spacer"></span>${stBadge(sent ? "teklif" : "teklif_bekliyor")}</div>
-       ${sent ? `<div class="scroll"><table class="tbl"><tr><th>Transfer</th><th>Misafir</th><th>Güzergâh</th><th>Teklif</th></tr>${rows.map(r => `<tr><td>${tripCell(r)}</td><td>${esc(r.guest_name)}</td><td>${esc(r.pickup)} → ${esc(r.dropoff)}</td><td><b>${eur(r.final_eur)}</b></td></tr>`).join("")}</table></div>
-         <div class="row" style="margin-top:10px"><b>${rows.length > 1 ? "Toplam: " : "Teklifimiz: "}${eur(tot)}</b><span class="spacer"></span><button class="btn danger sm" data-no="${bid}" type="button">Reddet</button><button class="btn" data-ok="${bid}" type="button">Teklifi kabul et</button></div>`
-       : `${rows.length === 1 ? `<div style="margin:0 0 6px">${tripCell(rows[0])}<div>${esc(rows[0].guest_name)} · ${esc(rows[0].pickup)} → ${esc(rows[0].dropoff)}</div>${rows[0].net_eur != null ? `<div class="mut small">Yaklaşık fiyat: ≈ ${eur(rows[0].net_eur)}</div>` : ""}</div>` : ""}<p class="mut" style="margin:0">Talebiniz alındı; teklifimiz hazırlanıyor. Teklif hazır olunca burada görüp kabul edebilirsiniz.</p>`}</div>`;
+      return `<div class="card sec"><div class="row sec"><h3 style="margin:0">${rows.length > 1 ? t("tl_batch", { n: rows.length }) : t("tl_single", { id: rows[0].id })}</h3><span class="mut small">${dtTR(rows[0].created_at)}</span><span class="spacer"></span>${stBadge(sent ? "teklif" : "teklif_bekliyor")}</div>
+       ${sent ? `<div class="scroll"><table class="tbl"><tr><th>${t("th_transfer")}</th><th>${t("th_guest")}</th><th>${t("th_route")}</th><th>${t("th_offer")}</th></tr>${rows.map(r => `<tr><td>${tripCell(r)}</td><td>${esc(r.guest_name)}</td><td>${route(r)}</td><td><b>${eur(r.final_eur)}</b></td></tr>`).join("")}</table></div>
+         <div class="row" style="margin-top:10px"><b>${t(rows.length > 1 ? "total" : "our_offer", { p: eur(tot) })}</b><span class="spacer"></span><button class="btn danger sm" data-no="${bid}" type="button">${t("reject")}</button><button class="btn" data-ok="${bid}" type="button">${t("accept")}</button></div>`
+       : `${rows.length === 1 ? `<div style="margin:0 0 6px">${tripCell(rows[0])}<div>${esc(rows[0].guest_name)} · ${route(rows[0])}</div>${rows[0].net_eur != null ? `<div class="mut small">${t("approx_price", { p: eur(rows[0].net_eur) })}</div>` : ""}</div>` : ""}<p class="mut" style="margin:0">${t("wait_offer")}</p>`}</div>`;
     }).join("")}
-   <div class="row sec"><h2 style="margin:0">Taleplerim</h2><span class="spacer"></span><input id="mMo" type="month" style="width:auto"><button class="btn ghost" id="mCsv" type="button">Excel'e aktar</button></div>
+   <div class="row sec"><h2 style="margin:0">${t("h_mine")}</h2><span class="spacer"></span><input id="mMo" type="month" style="width:auto"><button class="btn ghost" id="mCsv" type="button">${t("export")}</button></div>
    <div class="card scroll"><table class="tbl" id="mTbl"></table></div><p class="mut small" id="mSum" style="margin-top:10px"></p>`;
   p.onclick = async e => {
     const b = e.target.closest("button[data-ok],button[data-no]"); if (!b) return; const ok = !!b.dataset.ok, bid = b.dataset.ok || b.dataset.no;
-    if (!ok && !confirm("Teklif reddedilsin mi? Talep iptal edilir.")) return;
+    if (!ok && !confirm(t("confirm_reject"))) return;
     b.disabled = true;
-    try { const n = await rest("rpc/teklif_yanitla", { method: "POST", body: { p_batch: bid, p_kabul: ok } }); notify(groups[bid][0].id); toast(ok ? `Teklif kabul edildi (${n} transfer). Araç ve şoför atanınca Taleplerim'de görünür.` : "Teklif reddedildi."); render(); }
-    catch (er) { toast("İşlem yapılamadı: " + er.message, true); b.disabled = false; }
+    try { const n = await rest("rpc/teklif_yanitla", { method: "POST", body: { p_batch: bid, p_kabul: ok } }); notify(groups[bid][0].id); toast(ok ? t("ok_accept", { n }) : t("ok_reject")); render(); }
+    catch (er) { toast(t("act_fail", { e: er.message }), true); b.disabled = false; }
   };
   const list = () => single.filter(r => !$("#mMo").value || r.trip_date.startsWith($("#mMo").value));
   const draw = () => {
     const L = list();
-    $("#mTbl").innerHTML = `<tr><th>#</th><th>Transfer</th><th>Misafir</th><th>Güzergâh</th><th>Fiyat</th><th>Durum</th><th>Araç · şoför</th></tr>` + (L.length ? L.map(r => `<tr>
-      <td class="mut">${r.id}</td><td>${tripCell(r)}</td><td>${esc(r.guest_name)}</td><td>${esc(r.pickup)} → ${esc(r.dropoff)}</td><td>${priceCell(r)}</td><td>${stBadge(r.status)}</td><td>${driverCell(r)}</td></tr>`).join("") : '<tr><td colspan="7" class="mut">Henüz talep yok. "Yeni transfer" veya "Toplu talep" sekmesinden oluşturabilirsiniz.</td></tr>');
+    $("#mTbl").innerHTML = `<tr><th>#</th><th>${t("th_transfer")}</th><th>${t("th_guest")}</th><th>${t("th_route")}</th><th>${t("th_price")}</th><th>${t("th_status")}</th><th>${t("th_driver")}</th></tr>` + (L.length ? L.map(r => `<tr>
+      <td class="mut">${r.id}</td><td>${tripCell(r)}</td><td>${esc(r.guest_name)}</td><td>${route(r)}</td><td>${priceCell(r)}</td><td>${stBadge(r.status)}</td><td>${driverCell(r)}</td></tr>`).join("") : `<tr><td colspan="7" class="mut">${esc(t("none_yet"))}</td></tr>`);
     const ok = L.filter(r => r.status !== "iptal");
-    $("#mSum").textContent = L.length ? `${L.length} talep · iptal hariç toplam: ${eur(ok.reduce((a, r) => a + (priceOf(r) || 0), 0))} (kesinleşmemiş tutarlar yaklaşıktır)` : "";
+    $("#mSum").textContent = L.length ? t("sum", { n: L.length, p: eur(ok.reduce((a, r) => a + (priceOf(r) || 0), 0)) }) : "";
   };
   $("#mMo").onchange = draw; draw();
-  $("#mCsv").onclick = () => csv(`taleplerim-${$("#mMo").value || "tumu"}.csv`, [["No", "Tarih", "Saat", "Uçuş", "Misafir", "Nereden", "Nereye", "Kişi", "Gidiş-dönüş", "Fiyat €", "Fiyat", "Durum", "Plaka", "Şoför", "Şoför tel.", "Bilgi"],
-    ...list().map(r => { const d = DRIVER_OK.includes(r.status); return [r.id, dateTR(r.trip_date), r.trip_time, r.flight, r.guest_name, r.pickup, r.dropoff, r.pax, r.round_trip ? "Evet" : "Hayır", priceOf(r), r.final_eur != null ? "kesin" : "yaklaşık", STATUS[r.status], d ? r.plate : "", d ? r.driver_name : "", d ? r.driver_phone : "", d ? r.admin_note : ""]; })]);
+  $("#mCsv").onclick = () => csv(`${t("csv_mine")}-${$("#mMo").value || t("csv_all")}.csv`, [t("csv_cols"),
+    ...list().map(r => { const d = DRIVER_OK.includes(r.status); return [r.id, dateTR(r.trip_date), r.trip_time, r.flight, r.guest_name, placeDisp(r.pickup), placeDisp(r.dropoff), r.pax, r.round_trip ? t("yes") : t("no"), priceOf(r), r.final_eur != null ? t("p_final") : t("p_approx"), STATUS[r.status], d ? r.plate : "", d ? r.driver_name : "", d ? r.driver_phone : "", d ? r.admin_note : ""]; })]);
 };
 
 /* ---------- Toplu talep (acente): Excel şablonu → yükle → teklif ---------- */
-const TPL_COLS = ["Misafir adı soyadı", "Tarih (GG.AA.YYYY)", "Saat (SS:DD)", "Uçuş no", "Nereden", "Nereye", "Kişi sayısı", "Gidiş-dönüş (E/H)", "Not"];
 const MAX_ROWS = 200;
 let XLSX_P = null;
 const loadXlsx = () => XLSX_P ||= new Promise((ok, no) => {
   if (window.XLSX) return ok(window.XLSX);
   const s = document.createElement("script"); s.src = "vendor/xlsx.mini.min.js";
-  s.onload = () => ok(window.XLSX); s.onerror = () => { XLSX_P = null; no(new Error("Excel okuyucu yüklenemedi")); }; document.head.appendChild(s);
+  s.onload = () => ok(window.XLSX); s.onerror = () => { XLSX_P = null; no(new Error(t("xlsx_fail"))); }; document.head.appendChild(s);
 });
 const pad2 = n => String(n).padStart(2, "0");
 function cellDate(v) {
@@ -714,47 +768,49 @@ function parseBulk(aoa, today) {
   aoa.slice(1).forEach((row, i) => {
     const c = k => row[k] == null ? "" : row[k], s = k => String(c(k)).trim();
     if (!row.some(v => String(v ?? "").trim())) return;          // boş satır
-    if (/^örnek/i.test(s(0))) return;                             // şablondaki örnek satır
+    if (/^(örnek|ornek|example|пример|приклад)/i.test(s(0))) return; // şablondaki örnek satır (her dilde)
     const e = [], r = { line: i + 2, guest_name: s(0), trip_date: cellDate(c(1)), trip_time: cellTime(c(2)), flight: s(3).toUpperCase() || null, pickup: s(4), dropoff: s(5), pax: Number(s(6)), note: s(8) || null };
     const rt = fold(s(7));
-    r.round_trip = /^(e|evet|y|yes|x|1|gd|gidis-donus|gidis donus)$/.test(rt) ? true : /^(|h|hayir|n|no|0|tek|tek yon)$/.test(rt) ? false : null;
-    if (r.guest_name.length < 2 || r.guest_name.length > 120) e.push("misafir adı");
-    if (!r.trip_date) e.push("tarih (GG.AA.YYYY)"); else if (r.trip_date < today) e.push("geçmiş tarih");
-    if (r.trip_time === undefined) e.push("saat (SS:DD)");
-    if (r.flight && r.flight.length > 20) e.push("uçuş no");
-    if (r.pickup.length < 2 || r.pickup.length > 200) e.push("nereden");
-    if (r.dropoff.length < 2 || r.dropoff.length > 200) e.push("nereye");
-    if (!Number.isInteger(r.pax) || r.pax < 1 || r.pax > 30) e.push("kişi (1–30)");
-    if (r.round_trip === null) e.push("gidiş-dönüş (E/H)");
-    if (r.note && r.note.length > 1000) e.push("not çok uzun");
+    // E/H (TR), Y/N (EN), Д/Н (RU), Т/Н (UK) ve tam yazılışları
+    r.round_trip = /^(e|evet|y|yes|x|1|gd|gidis-donus|gidis donus|д|да|т|так)$/.test(rt) ? true : /^(|h|hayir|n|no|0|tek|tek yon|н|нет|ні|ни)$/.test(rt) ? false : null;
+    if (r.guest_name.length < 2 || r.guest_name.length > 120) e.push(t("e_guest"));
+    if (!r.trip_date) e.push(t("e_date")); else if (r.trip_date < today) e.push(t("e_past"));
+    if (r.trip_time === undefined) e.push(t("e_time"));
+    if (r.flight && r.flight.length > 20) e.push(t("e_flight"));
+    if (r.pickup.length < 2 || r.pickup.length > 200) e.push(t("e_from"));
+    if (r.dropoff.length < 2 || r.dropoff.length > 200) e.push(t("e_to"));
+    if (!Number.isInteger(r.pax) || r.pax < 1 || r.pax > 30) e.push(t("e_pax"));
+    if (r.round_trip === null) e.push(t("e_rt"));
+    if (r.note && r.note.length > 1000) e.push(t("e_note"));
     r.err = e; out.push(r);
   });
   return out;
 }
 VIEWS.toplu = async p => {
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  p.innerHTML = `<div class="card sec"><h2>Toplu transfer talebi</h2>
-    <p class="mut">Çok sayıda transfer için: şablonu indirin, her satıra bir transfer yazın ve dosyayı buraya yükleyin. Fiyatları satır satır inceleyip size teklif olarak iletiriz; teklifi <b>Taleplerim</b> sekmesinde görüp kabul edebilirsiniz.</p>
-    <ol class="mut small" style="margin:8px 0 14px;padding-left:18px"><li>Şablonu indirin ve "ÖRNEK" ile başlayan satırın altına transferlerinizi yazın (örnek satır dikkate alınmaz).</li><li>Tarih GG.AA.YYYY, saat SS:DD biçiminde; gidiş-dönüş için E ya da H yazın. En fazla ${MAX_ROWS} satır.</li><li>Dosyayı yükleyin, önizlemeyi kontrol edin ve gönderin.</li></ol>
-    <div class="row"><button class="btn ghost" id="xTpl" type="button">Şablonu indir (Excel)</button><label class="btn">Dosya yükle<input type="file" id="xFile" accept=".xlsx,.xls,.csv" hidden></label></div>
+  p.innerHTML = `<div class="card sec"><h2>${t("bulk_h")}</h2>
+    <p class="mut">${t("bulk_intro_html")}</p>
+    <ol class="mut small" style="margin:8px 0 14px;padding-left:18px"><li>${esc(t("bulk_s1"))}</li><li>${esc(t("bulk_s2", { n: MAX_ROWS }))}</li><li>${esc(t("bulk_s3"))}</li></ol>
+    <div class="row"><button class="btn ghost" id="xTpl" type="button">${t("bulk_tpl")}</button><label class="btn">${t("bulk_upload")}<input type="file" id="xFile" accept=".xlsx,.xls,.csv" hidden></label></div>
     <p class="err" id="xErr"></p></div><div id="xPrev"></div>`;
   let rows = [];
   $("#xTpl").onclick = async () => {
     try {
       const X = await loadXlsx(), d = new Date(Date.now() + 30 * 864e5);
-      const ws = X.utils.aoa_to_sheet([TPL_COLS, ["ÖRNEK – Ayşe Yılmaz", `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`, "14:30", "TK 2412", "Antalya Havalimanı (AYT)", "Belek", 2, "H", "Bebek koltuğu"]]);
-      ws["!cols"] = [26, 18, 12, 11, 30, 30, 11, 16, 30].map(wch => ({ wch }));
-      const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "Transferler"); X.writeFile(wb, "tunc-vip-toplu-talep-sablonu.xlsx");
+      const x = t("tpl_example");
+      const ws = X.utils.aoa_to_sheet([t("tpl_cols"), [x[0], `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`, "14:30", "TK 2412", x[1], x[2], 2, x[3], x[4]]]);
+      ws["!cols"] = [26, 18, 12, 11, 30, 30, 14, 20, 30].map(wch => ({ wch }));
+      const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, t("tpl_sheet")); X.writeFile(wb, t("tpl_file"));
     } catch (er) { $("#xErr").textContent = er.message; }
   };
   const drawPrev = () => {
     const bad = rows.filter(r => r.err.length), ok = rows.length - bad.length;
-    $("#xPrev").innerHTML = !rows.length ? '<p class="err">Dosyada transfer satırı bulunamadı.</p>' : `<div class="card"><div class="row sec"><h3 style="margin:0">Önizleme</h3><span class="mut small">${ok} geçerli${bad.length ? ` · <b style="color:var(--bad)">${bad.length} hatalı</b>` : ""}</span><span class="spacer"></span>
-      <button class="btn" id="xSend" type="button" ${bad.length || rows.length > MAX_ROWS ? "disabled" : ""}>Talebi gönder (${rows.length} transfer)</button></div>
-      ${bad.length ? '<p class="err">Hatalı satırları Excel\'de düzeltip dosyayı yeniden yükleyin.</p>' : ""}${rows.length > MAX_ROWS ? `<p class="err">En fazla ${MAX_ROWS} satır gönderilebilir.</p>` : ""}
-      <div class="scroll"><table class="tbl"><tr><th>Satır</th><th>Misafir</th><th>Tarih</th><th>Uçuş</th><th>Güzergâh</th><th>Kişi</th><th>G-D</th><th>Not</th></tr>
-      ${rows.map(r => `<tr class="${r.err.length ? "bad" : ""}"><td class="mut">${r.line}</td><td>${esc(r.guest_name)}${r.err.length ? `<div class="err small">Kontrol edin: ${esc(r.err.join(", "))}</div>` : ""}</td><td>${r.trip_date ? dateTR(r.trip_date) : "–"} ${esc(r.trip_time || "")}</td><td>${esc(r.flight || "")}</td>
-        <td>${esc(r.pickup)} → ${esc(r.dropoff)}</td><td>${Number.isFinite(r.pax) ? r.pax : "–"}</td><td>${r.round_trip ? "Evet" : r.round_trip === false ? "Hayır" : "?"}</td><td class="mut small">${esc(r.note || "")}</td></tr>`).join("")}</table></div></div>`;
+    $("#xPrev").innerHTML = !rows.length ? `<p class="err">${t("bulk_norows")}</p>` : `<div class="card"><div class="row sec"><h3 style="margin:0">${t("bulk_prev")}</h3><span class="mut small">${t("bulk_valid", { n: ok })}${bad.length ? ` · <b style="color:var(--bad)">${t("bulk_bad", { n: bad.length })}</b>` : ""}</span><span class="spacer"></span>
+      <button class="btn" id="xSend" type="button" ${bad.length || rows.length > MAX_ROWS ? "disabled" : ""}>${t("bulk_send", { n: rows.length })}</button></div>
+      ${bad.length ? `<p class="err">${esc(t("bulk_fix"))}</p>` : ""}${rows.length > MAX_ROWS ? `<p class="err">${t("bulk_max", { n: MAX_ROWS })}</p>` : ""}
+      <div class="scroll"><table class="tbl"><tr><th>${t("th_line")}</th><th>${t("th_guest")}</th><th>${t("th_date")}</th><th>${t("th_flight")}</th><th>${t("th_route")}</th><th>${t("th_pax")}</th><th>${t("th_rt")}</th><th>${t("th_note")}</th></tr>
+      ${rows.map(r => `<tr class="${r.err.length ? "bad" : ""}"><td class="mut">${r.line}</td><td>${esc(r.guest_name)}${r.err.length ? `<div class="err small">${esc(t("bulk_check", { e: r.err.join(", ") }))}</div>` : ""}</td><td>${r.trip_date ? dateTR(r.trip_date) : "–"} ${esc(r.trip_time || "")}</td><td>${esc(r.flight || "")}</td>
+        <td>${esc(r.pickup)} → ${esc(r.dropoff)}</td><td>${Number.isFinite(r.pax) ? r.pax : "–"}</td><td>${r.round_trip ? t("yes") : r.round_trip === false ? t("no") : "?"}</td><td class="mut small">${esc(r.note || "")}</td></tr>`).join("")}</table></div></div>`;
     const sb = $("#xSend"); if (!sb) return;
     sb.onclick = async () => {
       sb.disabled = true; $("#xErr").textContent = "";
@@ -763,34 +819,34 @@ VIEWS.toplu = async p => {
       try {
         const ins = await rest("requests", { method: "POST", body, headers: { Prefer: "return=representation" } });
         notify(ins && ins[0] && ins[0].id);
-        toast(`${body.length} transferlik toplu talebiniz alındı. Teklif hazır olunca Taleplerim'de göreceksiniz.`);
+        toast(t("bulk_ok", { n: body.length }));
         window.open(`https://wa.me/${C.WHATSAPP}?text=${encodeURIComponent(`Merhaba, ${me.company || me.username} adına ${body.length} transferlik toplu talep panele yüklendi. Teklifinizi bekliyoruz.`)}`, "_blank", "noopener");
         tab = "taleplerim"; history.replaceState(null, "", "#taleplerim"); show();
-      } catch (er) { $("#xErr").textContent = "Gönderilemedi: " + er.message; sb.disabled = false; }
+      } catch (er) { $("#xErr").textContent = t("send_fail", { e: er.message }); sb.disabled = false; }
     };
   };
   $("#xFile").onchange = async e => {
     const f = e.target.files[0]; e.target.value = ""; $("#xErr").textContent = ""; if (!f) return;
-    if (f.size > 2e6) return $("#xErr").textContent = "Dosya çok büyük (en fazla 2 MB).";
+    if (f.size > 2e6) return $("#xErr").textContent = t("file_big");
     try {
       const X = await loadXlsx(), wb = X.read(await f.arrayBuffer(), { cellDates: true });
       const aoa = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" });
       rows = parseBulk(aoa, today); drawPrev();
-    } catch (er) { $("#xErr").textContent = "Dosya okunamadı: " + er.message; }
+    } catch (er) { $("#xErr").textContent = t("file_bad", { e: er.message }); }
   };
 };
 
 /* ---------- Yeni transfer (acente) ---------- */
 function combo(root, onPick) {
   const inp = $("input", root), box = $(".list", root); let res = [], hi = -1;
-  const draw = () => { box.innerHTML = res.map((it, i) => `<div data-i="${i}" class="${i === hi ? "on" : ""}">${esc(it.label)}<small>${esc(it.sub || "")}</small></div>`).join(""); box.hidden = !res.length; };
+  const draw = () => { box.innerHTML = res.map((it, i) => `<div data-i="${i}" class="${i === hi ? "on" : ""}">${esc(itemLabel(it))}<small>${esc(itemSub(it))}</small></div>`).join(""); box.hidden = !res.length; };
   const search = () => {
     const q = fold(inp.value.trim()); onPick(null);
     if (q.length < 2) { res = ITEMS.filter(i => i.w === 0).slice(0, 30); hi = -1; draw(); return; }
     const words = q.split(/\s+/);
     res = ITEMS.filter(i => words.every(w => i.f.includes(w))).sort((a, b) => (a.w - b.w) || (!a.f.startsWith(q)) - (!b.f.startsWith(q))).slice(0, 40); hi = res.length ? 0 : -1; draw();
   };
-  const pick = it => { inp.value = it.label; box.hidden = true; onPick(it); };
+  const pick = it => { inp.value = itemLabel(it); box.hidden = true; onPick(it); };
   inp.addEventListener("input", search); inp.addEventListener("focus", () => { if (!inp.value) search(); });
   inp.addEventListener("keydown", e => {
     if (box.hidden) return;
@@ -809,27 +865,27 @@ VIEWS.yeni = async p => {
   const exKeys = [...Object.keys(S.EKSTRA || {}), ...Object.keys(S.EKSTRA_KISI || {})];
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   p.innerHTML = `<div class="grid" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)">
-   <div class="card"><h2>Yeni transfer talebi</h2>
-    <div class="grid g2 sec"><label>Nereden<div class="combo" id="cFrom"><input placeholder="Otel, bölge veya havalimanı yazın…" autocomplete="off"><div class="list" hidden></div></div></label>
-     <label>Nereye<div class="combo" id="cTo"><input placeholder="Otel, bölge veya havalimanı yazın…" autocomplete="off"><div class="list" hidden></div></div></label></div>
-    <div class="grid g4 sec"><label>Tarih<input id="rDate" type="date" min="${today}" required></label><label>Saat<input id="rTime" type="time" step="300"></label>
-     <label>Uçuş no<input id="rFlight" maxlength="20" placeholder="TK 2412" autocapitalize="characters"></label>
-     <label>Kişi<select id="rPax">${Array.from({ length: 14 }, (_, i) => `<option ${i === 1 ? "selected" : ""}>${i + 1}</option>`).join("")}</select></label></div>
-    <div class="row sec"><label class="chip"><input type="radio" name="trip" value="1" checked> Tek yön</label><label class="chip"><input type="radio" name="trip" value="2"> Gidiş-dönüş</label></div>
-    <h3>Ek hizmetler</h3><div class="chips sec">${exKeys.map(k => `<label class="chip"><input type="checkbox" data-ex="${k}"> ${esc(EX_NAMES[k] || k)} <span class="mut small">+${eur(S.EKSTRA_KISI && S.EKSTRA_KISI[k] != null ? S.EKSTRA_KISI[k] : S.EKSTRA[k])}${S.EKSTRA_KISI && S.EKSTRA_KISI[k] != null ? "/kişi" : ""}</span></label>`).join("")}</div>
-    <div class="grid g2 sec"><label>Misafir adı soyadı<input id="rGuest" maxlength="120" autocomplete="off"></label><label>Not (isteğe bağlı)<input id="rNote" maxlength="1000" placeholder="Bebek koltuğu, oda no…"></label></div>
-    <div class="note">Misafir bilgileri yalnızca bu transferin organizasyonu için kaydedilir ve Tunç VIP Transfer dışında kimseyle paylaşılmaz.</div></div>
-   <div class="card" style="align-self:start;position:sticky;top:80px"><h2>Fiyat</h2><div id="rQuote" class="mut">Nereden ve nereye seçin.</div>
-    <button class="btn" id="rSend" type="button" style="width:100%;margin-top:14px" disabled>Talebi gönder</button><p class="err" id="rErr"></p>
-    <p class="mut small">Talep panele kaydedilir; ardından size WhatsApp mesajı hazırlanır, göndermek için WhatsApp'ta gönder tuşuna basmanız yeterlidir.</p></div></div>`;
+   <div class="card"><h2>${t("new_h")}</h2>
+    <div class="grid g2 sec"><label>${t("from")}<div class="combo" id="cFrom"><input placeholder="${esc(t("place_ph"))}" autocomplete="off"><div class="list" hidden></div></div></label>
+     <label>${t("to")}<div class="combo" id="cTo"><input placeholder="${esc(t("place_ph"))}" autocomplete="off"><div class="list" hidden></div></div></label></div>
+    <div class="grid g4 sec"><label>${t("date")}<input id="rDate" type="date" min="${today}" required></label><label>${t("time")}<input id="rTime" type="time" step="300"></label>
+     <label>${t("flight_no")}<input id="rFlight" maxlength="20" placeholder="TK 2412" autocapitalize="characters"></label>
+     <label>${t("pax")}<select id="rPax">${Array.from({ length: 14 }, (_, i) => `<option ${i === 1 ? "selected" : ""}>${i + 1}</option>`).join("")}</select></label></div>
+    <div class="row sec"><label class="chip"><input type="radio" name="trip" value="1" checked> ${t("one_way")}</label><label class="chip"><input type="radio" name="trip" value="2"> ${t("round_trip")}</label></div>
+    <h3>${t("extras")}</h3><div class="chips sec">${exKeys.map(k => `<label class="chip"><input type="checkbox" data-ex="${k}"> ${esc(EX_NAMES[k] || k)} <span class="mut small">+${eur(S.EKSTRA_KISI && S.EKSTRA_KISI[k] != null ? S.EKSTRA_KISI[k] : S.EKSTRA[k])}${S.EKSTRA_KISI && S.EKSTRA_KISI[k] != null ? t("per_person") : ""}</span></label>`).join("")}</div>
+    <div class="grid g2 sec"><label>${t("guest")}<input id="rGuest" maxlength="120" autocomplete="off"></label><label>${t("note_opt")}<input id="rNote" maxlength="1000" placeholder="${esc(t("note_ph"))}"></label></div>
+    <div class="note">${t("guest_note")}</div></div>
+   <div class="card" style="align-self:start;position:sticky;top:80px"><h2>${t("price_h")}</h2><div id="rQuote" class="mut">${t("pick_route")}</div>
+    <button class="btn" id="rSend" type="button" style="width:100%;margin-top:14px" disabled>${t("send_req")}</button><p class="err" id="rErr"></p>
+    <p class="mut small">${esc(t("wa_hint"))}</p></div></div>`;
   let from = null, to = null, q = null;
   const upd = () => {
     const d = km(from, to); const pax = +$("#rPax").value, legs = +$("input[name=trip]:checked").value, ex = $$("input[data-ex]:checked").map(i => i.dataset.ex);
-    if (d == null) { q = null; $("#rQuote").innerHTML = "Nereden ve nereye seçin."; $("#rSend").disabled = true; return; }
+    if (d == null) { q = null; $("#rQuote").textContent = t("pick_route"); $("#rSend").disabled = true; return; }
     q = quote(d, legs, pax, ex, S); q.km = d * legs; q.net = Math.round(q.total * (1 - disc / 100) * 100) / 100;
-    $("#rQuote").innerHTML = `<div class="kv sec"><b>Mesafe</b><span>${q.km} km</span><b>Transfer</b><span>${eur(q.base)}</span>${q.extras.map(e => `<b>${esc(EX_NAMES[e.k] || e.k)}</b><span>+${eur(e.eur)}${e.pp ? ` <span class="mut small">(${pax} × ${eur(e.pp)})</span>` : ""}</span>`).join("")}
-      <b>Site fiyatı</b><span>${eur(q.total)}</span><b>İndiriminiz</b><span>%${disc.toLocaleString("tr-TR")}</span></div>
-      <div class="mut small">Yaklaşık fiyatınız</div><div class="price">${triple(q.net)}</div><div class="mut small">Kesin fiyat size teklif olarak bildirilir; kabul ettiğinizde araç ve şoför atanır.</div>${KUR ? `<div class="mut small">TCMB kuru, ${esc(KUR.tarih)}</div>` : ""}`;
+    $("#rQuote").innerHTML = `<div class="kv sec"><b>${t("distance")}</b><span>${q.km} km</span><b>${t("transfer")}</b><span>${eur(q.base)}</span>${q.extras.map(e => `<b>${esc(EX_NAMES[e.k] || e.k)}</b><span>+${eur(e.eur)}${e.pp ? ` <span class="mut small">(${pax} × ${eur(e.pp)})</span>` : ""}</span>`).join("")}
+      <b>${t("site_price")}</b><span>${eur(q.total)}</span><b>${t("your_disc")}</b><span>${pct(disc)}</span></div>
+      <div class="mut small">${t("your_price")}</div><div class="price">${triple(q.net)}</div><div class="mut small">${t("final_note")}</div>${KUR ? `<div class="mut small">${t("kur_src", { d: esc(KUR.tarih) })}</div>` : ""}`;
     $("#rSend").disabled = false;
   };
   combo($("#cFrom"), it => { from = it; upd(); }).set(ITEMS.find(i => i.key === "AYT"));
@@ -837,21 +893,22 @@ VIEWS.yeni = async p => {
   p.onchange = e => { if (e.target.matches("#rPax,input[name=trip],input[data-ex]")) upd(); };
   $("#rSend").onclick = async () => {
     const g = $("#rGuest").value.trim(), dt = $("#rDate").value; $("#rErr").textContent = "";
-    if (!q) return; if (!dt) return $("#rErr").textContent = "Tarih seçin."; if (dt < today) return $("#rErr").textContent = "Geçmiş bir tarih seçilemez.";
-    if (g.length < 2) return $("#rErr").textContent = "Misafir adını yazın.";
+    if (!q) return; if (!dt) return $("#rErr").textContent = t("v_date"); if (dt < today) return $("#rErr").textContent = t("v_past");
+    if (g.length < 2) return $("#rErr").textContent = t("v_guest");
     const body = { guest_name: g, pickup: from.label, dropoff: to.label, trip_date: dt, trip_time: $("#rTime").value || null, flight: $("#rFlight").value.trim().toUpperCase() || null,
       pax: +$("#rPax").value, round_trip: $("input[name=trip]:checked").value === "2", extras: q.extras.map(e => ({ k: e.k, eur: e.eur })), km: q.km, price_eur: q.total, note: $("#rNote").value.trim() || null };
     const b = $("#rSend"); b.disabled = true;
     try {
       const [r] = await rest("requests", { method: "POST", body, headers: { Prefer: "return=representation" } });
       const msg = [`Merhaba, ${me.company || me.username} adına yeni transfer talebi (#${r.id}):`, "", `Misafir: ${r.guest_name}`, `Nereden: ${r.pickup}`, `Nereye: ${r.dropoff}`,
-        `Tarih: ${dateTR(r.trip_date)}${r.trip_time ? " " + r.trip_time : ""}`, r.flight ? `Uçuş: ${r.flight}` : null, `Kişi: ${r.pax}${r.round_trip ? " · Gidiş-dönüş" : ""}`,
-        r.extras.length ? `Ek hizmetler: ${r.extras.map(x => EX_NAMES[x.k] || x.k).join(", ")}` : null, `Yaklaşık fiyat: ${eur(r.net_eur)}`, r.note ? `Not: ${r.note}` : null].filter(Boolean).join("\n");
-      toast(`Talep #${r.id} kaydedildi. Teklifimizi Taleplerim'de göreceksiniz.`); notify(r.id);
+        `Tarih: ${dateTr(r.trip_date)}${r.trip_time ? " " + r.trip_time : ""}`, r.flight ? `Uçuş: ${r.flight}` : null, `Kişi: ${r.pax}${r.round_trip ? " · Gidiş-dönüş" : ""}`,
+        r.extras.length ? `Ek hizmetler: ${r.extras.map(x => EX_TR[x.k] || x.k).join(", ")}` : null, `Yaklaşık fiyat: ${eurTr(r.net_eur)}`, r.note ? `Not: ${r.note}` : null].filter(Boolean).join("\n");
+      toast(t("req_ok", { id: r.id })); notify(r.id);
       window.open(`https://wa.me/${C.WHATSAPP}?text=${encodeURIComponent(msg)}`, "_blank", "noopener");
       tab = "taleplerim"; history.replaceState(null, "", "#taleplerim"); show();
-    } catch (er) { $("#rErr").textContent = "Gönderilemedi: " + er.message; b.disabled = false; }
+    } catch (er) { $("#rErr").textContent = t("send_fail", { e: er.message }); b.disabled = false; }
   };
 };
 
+setLang(deviceLang());
 boot();

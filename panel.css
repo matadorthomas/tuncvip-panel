@@ -77,3 +77,5 @@ textarea{min-height:70px;resize:vertical}
 .st-teklif_bekliyor{background:rgba(200,137,75,.16);color:var(--bronze2)}.st-teklif{background:rgba(110,170,255,.15);color:#8fbcff}
 .ob{display:grid;grid-template-columns:repeat(2,minmax(90px,1fr));gap:6px;min-width:260px}.ob .wide{grid-column:1/-1}.ob input{padding:6px 8px;font-size:13px}
 tr.bad td{background:rgba(239,107,107,.07)}
+
+.langsel{width:auto;margin-left:auto;padding:6px 8px;font-size:13px;font-weight:600}
