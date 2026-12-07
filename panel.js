@@ -650,17 +650,26 @@ VIEWS.talepler = async p => {
     $("#bWrap").innerHTML = G.map(([bid, rows]) => {
       const u = U[rows[0].agency_id] || {}, sent = rows.every(r => r.status === "teklif");
       return `<div class="card" data-b="${bid}"><div class="row sec"><div><b>${esc(nameOf(rows[0].agency_id))}</b> <span class="mut small">${kindOf(u)} · ${rows.length > 1 ? rows.length + " transfer (toplu)" : "Talep #" + rows[0].id} · ${dtTR(rows[0].created_at)}${u.contact ? " · " + esc(u.contact) : ""}</span></div><span class="spacer"></span>${stBadge(sent ? "teklif" : "teklif_bekliyor")}</div>
-       <div class="scroll"><table class="tbl"><tr><th>#</th><th>Transfer</th><th>Misafir</th><th>Güzergâh</th><th>Acente önerisi</th><th>Sistem önerisi</th><th style="width:120px">Teklif €</th></tr>
-       ${rows.map(r => { const sg = r.net_eur != null ? Math.round(+r.net_eur) : suggestNet(r, S, +u.discount_pct || 0); return `<tr><td class="mut">${r.id}</td><td>${tripCell(r)}</td><td>${esc(r.guest_name)}${r.note ? `<div class="mut small">${esc(r.note)}</div>` : ""}</td>
-         <td>${esc(r.pickup)} → ${esc(r.dropoff)}${(r.extras || []).length ? `<div class="mut small">${r.extras.map(x => esc(EX_NAMES[x.k] || x.k)).join(", ")}</div>` : ""}</td><td>${r.offer_eur != null ? `<b>${offerAdm(r)}</b>` : '<span class="mut">–</span>'}</td><td class="mut">${sg != null ? eur(sg) : "–"}</td><td><input type="number" min="0" step="1" data-of="${r.id}" value="${r.final_eur ?? (r.offer_eur != null ? Math.round(+r.offer_eur) : null) ?? sg ?? ""}"></td></tr>`; }).join("")}</table></div>
-       <div class="row" style="margin-top:10px"><b data-sum="${bid}"></b><span class="mut small">Teklif kutusu acentenin önerisiyle, öneri yoksa sistem önerisiyle dolar. Sistem önerisi: acentenin indirimli yaklaşık fiyatı (toplu satırda yer adı listede bulunursa hesaplanır).</span><span class="spacer"></span>
+       <div class="scroll"><table class="tbl"><tr><th>#</th><th>Transfer</th><th>Misafir</th><th>Güzergâh</th><th>Acente önerisi</th><th>Sistem önerisi</th><th style="width:120px">Teklif €</th>${rows.length > 1 ? "<th></th>" : ""}</tr>
+       ${rows.map(r => { const sg = r.net_eur != null ? Math.round(+r.net_eur) : suggestNet(r, S, +u.discount_pct || 0); return `<tr><td class="mut">${r.id}${r.status === "teklif" ? '<div class="small">teklif verildi</div>' : ""}</td><td>${tripCell(r)}</td><td>${esc(r.guest_name)}${r.note ? `<div class="mut small">${esc(r.note)}</div>` : ""}</td>
+         <td>${esc(r.pickup)} → ${esc(r.dropoff)}${(r.extras || []).length ? `<div class="mut small">${r.extras.map(x => esc(EX_NAMES[x.k] || x.k)).join(", ")}</div>` : ""}</td><td>${r.offer_eur != null ? `<b>${offerAdm(r)}</b>` : '<span class="mut">–</span>'}</td><td class="mut">${sg != null ? eur(sg) : "–"}</td><td><input type="number" min="0" step="1" data-of="${r.id}" value="${r.final_eur ?? (r.offer_eur != null ? Math.round(+r.offer_eur) : null) ?? sg ?? ""}"></td>${rows.length > 1 ? `<td><button class="btn ghost sm" data-split="${r.id}" type="button" title="Bu satırı ayrı bir talep yap">Ayır</button></td>` : ""}</tr>`; }).join("")}</table></div>
+       <div class="row" style="margin-top:10px"><b data-sum="${bid}"></b><span class="mut small">${rows.length > 1 ? "Bir satırı &quot;Ayır&quot; ile ayrı talebe çevirip ayrıca teklif verebilir, kabul edebilir ya da iptal edebilirsiniz; kalanlar toplu olarak işlenir. " : ""}Teklif kutusu acentenin önerisiyle, öneri yoksa sistem önerisiyle dolar. Sistem önerisi: acentenin indirimli yaklaşık fiyatı (toplu satırda yer adı listede bulunursa hesaplanır).</span><span class="spacer"></span>
         <button class="btn danger sm" data-bx="${bid}" type="button">${rows.length > 1 ? "Tümünü iptal et" : "İptal et"}</button>${rows.some(r => r.offer_eur != null) ? `<button class="btn ghost" data-ba="${bid}" type="button">${rows.length > 1 ? "Acente fiyatlarını kabul et" : "Acente fiyatını kabul et"}</button>` : ""}<button class="btn" data-bs="${bid}" type="button">${sent ? "Teklifi güncelle" : "Teklifi gönder"}</button></div></div>`;
     }).join("");
     const sum = bid => { $(`[data-sum="${bid}"]`).textContent = "Toplam: " + eur($$(`[data-b="${bid}"] input[data-of]`).reduce((a, i) => a + (+i.value || 0), 0)); };
     G.forEach(([bid]) => sum(bid));
     $("#bWrap").oninput = e => { const c = e.target.closest("[data-b]"); if (c) sum(c.dataset.b); };
     $("#bWrap").onclick = async e => {
-      const b = e.target.closest("button"); if (!b) return; const bid = b.dataset.bs || b.dataset.bx || b.dataset.ba; if (!bid) return;
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.split) {   // satırı toplu talepten ayır: kendi talep grubuna (yeni batch_id) taşınır
+        const r = Object.values(groups).flat().find(x => String(x.id) === b.dataset.split); if (!r) return;
+        if (!confirm(`Talep #${r.id} (${r.guest_name}) toplu talepten ayrılsın mı?\nAyrı bir talep olarak teklif verebilir, kabul edebilir ya da iptal edebilirsiniz; acente de ayrı yanıtlar.`)) return;
+        b.disabled = true;
+        try { await rest(`requests?id=eq.${r.id}&status=in.(teklif_bekliyor,teklif)`, { method: "PATCH", body: { batch_id: crypto.randomUUID() } }); toast(`Talep #${r.id} toplu talepten ayrıldı.`); render(); }
+        catch (er) { toast("Kaydedilemedi: " + er.message, true); b.disabled = false; }
+        return;
+      }
+      const bid = b.dataset.bs || b.dataset.bx || b.dataset.ba; if (!bid) return;
       const rows = groups[bid], u = U[rows[0].agency_id] || {};
       try {
         if (b.dataset.bx) {
@@ -747,10 +756,11 @@ VIEWS.taleplerim = async p => {
   const [rq] = await Promise.all([rest("requests?select=*&order=trip_date.desc,id.desc&limit=1000"), loadVeri().catch(() => null)]);
   const groups = groupBatches(rq), G = Object.entries(groups), single = rq.filter(r => !isOpenBatch(r));
   p.innerHTML = `${G.map(([bid, rows]) => {
-      const sent = rows.every(r => r.status === "teklif"), tot = rows.reduce((a, r) => a + (+r.final_eur || 0), 0);
+      const off = rows.filter(r => r.status === "teklif"), sent = off.length > 0, wait = rows.length - off.length, tot = off.reduce((a, r) => a + (+r.final_eur || 0), 0);
       return `<div class="card sec"><div class="row sec"><h3 style="margin:0">${rows.length > 1 ? t("tl_batch", { n: rows.length }) : t("tl_single", { id: rows[0].id })}</h3><span class="mut small">${dtTR(rows[0].created_at)}</span><span class="spacer"></span>${stBadge(sent ? "teklif" : "teklif_bekliyor")}</div>
-       ${sent ? `<div class="scroll"><table class="tbl"><tr><th>${t("th_transfer")}</th><th>${t("th_guest")}</th><th>${t("th_route")}</th><th>${t("th_offer")}</th></tr>${rows.map(r => `<tr><td>${tripCell(r)}</td><td>${esc(r.guest_name)}</td><td>${route(r)}</td><td><b>${eur(r.final_eur)}</b></td></tr>`).join("")}</table></div>
-         <div class="row" style="margin-top:10px"><b>${t(rows.length > 1 ? "total" : "our_offer", { p: eur(tot) })}</b><span class="spacer"></span><button class="btn danger sm" data-no="${bid}" type="button">${t("reject")}</button><button class="btn" data-ok="${bid}" type="button">${t("accept")}</button></div>`
+       ${sent ? `<div class="scroll"><table class="tbl"><tr><th>${t("th_transfer")}</th><th>${t("th_guest")}</th><th>${t("th_route")}</th><th>${t("th_offer")}</th></tr>${off.map(r => `<tr><td>${tripCell(r)}</td><td>${esc(r.guest_name)}</td><td>${route(r)}</td><td><b>${eur(r.final_eur)}</b></td></tr>`).join("")}</table></div>
+         ${wait ? `<p class="mut small" style="margin:8px 0 0">${esc(t("partial_wait", { n: wait }))}</p>` : ""}
+         <div class="row" style="margin-top:10px"><b>${t(off.length > 1 ? "total" : "our_offer", { p: eur(tot) })}</b><span class="spacer"></span><button class="btn danger sm" data-no="${bid}" type="button">${t("reject")}</button><button class="btn" data-ok="${bid}" type="button">${t("accept")}</button></div>`
        : `${rows.length === 1 ? `<div style="margin:0 0 6px">${tripCell(rows[0])}<div>${esc(rows[0].guest_name)} · ${route(rows[0])}</div>${rows[0].net_eur != null ? `<div class="mut small">${t("approx_price", { p: eur(rows[0].net_eur) })}</div>` : ""}${rows[0].offer_eur != null ? `<div class="mut small">${t("your_offer", { p: offerAg(rows[0]) })}</div>` : ""}</div>` : ""}<p class="mut" style="margin:0">${t("wait_offer")}</p>`}</div>`;
     }).join("")}
    <div class="row sec"><h2 style="margin:0">${t("h_mine")}</h2><span class="spacer"></span><input id="mMo" type="month" style="width:auto"><button class="btn ghost" id="mCsv" type="button">${t("export")}</button></div>

@@ -92,6 +92,7 @@ tr: {
   req_ok_auto: "Talep #{id} kabul edildi. Araç ve şoför atanınca Taleplerim'de görünür.", bulk_ok_auto: "{n} transferlik talebiniz alındı: {a} transfer kabul edildi, diğerleri için teklif hazırlanacak.",
   offer_warn: "Sistem tekliflerinizi otomatik olarak kabul edebilir. Nihai onay, şoför, plaka ve iletişim bilgilerini gördüğünüzde gerçekleşmiş olur. Onay süreçlerini (teklif, onay, şoför ve araç bilgileri) panelde Taleplerim alanından takip edebilirsiniz.",
   e_cur: "para birimi (EUR, TRY ya da USD)", e_kur: "kur bilgisi alınamadı; EUR yazın",
+  partial_wait: "{n} transfer için teklifimiz hazırlanıyor; hazır olunca burada görünecek.",
 },
 en: {
   lang: "Language",
@@ -181,6 +182,7 @@ en: {
   req_ok_auto: "Request #{id} has been accepted. Vehicle and driver will appear in My requests once assigned.", bulk_ok_auto: "Your request for {n} transfers has been received: {a} accepted, we will prepare an offer for the rest.",
   offer_warn: "The system may accept your offers automatically. Final confirmation takes place once you see the driver, plate and contact details. You can follow the approval process (offer, confirmation, driver and vehicle details) in the panel under My requests.",
   e_cur: "currency (EUR, TRY or USD)", e_kur: "exchange rate unavailable; use EUR",
+  partial_wait: "We are still preparing our offer for {n} transfer(s); it will appear here when ready.",
 },
 ru: {
   lang: "Язык",
@@ -270,6 +272,7 @@ ru: {
   req_ok_auto: "Заявка №{id} принята. Автомобиль и водитель появятся в «Мои заявки» после назначения.", bulk_ok_auto: "Заявка на трансферы ({n}) получена: принято — {a}, по остальным подготовим предложение.",
   offer_warn: "Система может принять ваши предложения автоматически. Окончательное подтверждение — когда вы видите водителя, номер автомобиля и контактные данные. Ход подтверждения (предложение, подтверждение, данные водителя и автомобиля) можно отслеживать в панели во вкладке «Мои заявки».",
   e_cur: "валюта (EUR, TRY или USD)", e_kur: "курс недоступен; укажите EUR",
+  partial_wait: "Предложение ещё по {n} трансф. готовится; оно появится здесь.",
 },
 uk: {
   lang: "Мова",
@@ -359,5 +362,6 @@ uk: {
   req_ok_auto: "Заявку №{id} прийнято. Автомобіль і водій з'являться в «Мої заявки» після призначення.", bulk_ok_auto: "Заявку на трансфери ({n}) отримано: прийнято — {a}, для решти підготуємо пропозицію.",
   offer_warn: "Система може прийняти ваші пропозиції автоматично. Остаточне підтвердження — коли ви бачите водія, номер автомобіля та контактні дані. Хід підтвердження (пропозиція, підтвердження, дані водія та автомобіля) можна відстежувати в панелі у вкладці «Мої заявки».",
   e_cur: "валюта (EUR, TRY або USD)", e_kur: "курс недоступний; вкажіть EUR",
+  partial_wait: "Пропозиція ще щодо {n} трансф. готується; вона з'явиться тут.",
 },
 };
