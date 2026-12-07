@@ -125,6 +125,10 @@ const FEATS = {
   v4d: "Orta konsolda kontrol paneli", v5d: "Araçta serinletici içecekler", v6d: "Koyu camlar ve perdeler",
 };
 
+// E-posta bildirimi: sunucu talebin gerçek durumuna bakıp kime ne gideceğine karar verir (supabase/functions/bildirim)
+const notify = id => { if (id) fn("bildirim", { id }).catch(() => {}); };
+const okEmail = s => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s) && s.length <= 120;
+
 function csv(name, rows) {
   const q = v => { const s = String(v ?? ""); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const blob = new Blob(["﻿" + rows.map(r => r.map(q).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" });
@@ -186,11 +190,12 @@ $("#kvkkOpen").onclick = e => { e.preventDefault(); $("#kvkkText").hidden = !$("
 $("#fSignup").addEventListener("submit", async e => {
   e.preventDefault(); const b = e.submitter || $("#fSignup button[type=submit]"); $("#suErr").textContent = "";
   const v = id => $(id).value.trim();
-  const body = { kind: $("#suKind").value, company: v("#suCompany"), contact: v("#suContact"), phone: v("#suPhone"), username: v("#suUser").toLowerCase(), password: $("#suPass").value, kvkk: $("#suKvkk").checked, website: $("#suWeb").value };
+  const body = { kind: $("#suKind").value, company: v("#suCompany"), contact: v("#suContact"), phone: v("#suPhone"), email: v("#suEmail").toLowerCase(), username: v("#suUser").toLowerCase(), password: $("#suPass").value, kvkk: $("#suKvkk").checked, website: $("#suWeb").value };
   // Sunucu da aynı kuralları denetler; burada yalnızca hızlı uyarı
   if (body.company.length < 2) return $("#suErr").textContent = "Firma adını yazın.";
   if (body.contact.length < 2) return $("#suErr").textContent = "Yetkili adını yazın.";
   if (!/^\+?[0-9 ()-]{7,20}$/.test(body.phone)) return $("#suErr").textContent = "Geçerli bir telefon numarası yazın.";
+  if (!okEmail(body.email)) return $("#suErr").textContent = "Geçerli bir e-posta adresi yazın.";
   if (!/^[a-z0-9._-]{3,30}$/.test(body.username)) return $("#suErr").textContent = "Kullanıcı adı 3–30 karakter olmalı: küçük harf, rakam, nokta, tire, alt çizgi.";
   if (body.password.length < 10) return $("#suErr").textContent = "Şifre en az 10 karakter olmalı.";
   if (!body.kvkk) return $("#suErr").textContent = "Aydınlatma metnini onaylayın.";
@@ -232,7 +237,7 @@ VIEWS.kur = async p => {
 /* ---------- Hesabım ---------- */
 VIEWS.hesap = async p => {
   p.innerHTML = `<div class="card narrow"><h2>Şifre değiştir</h2>
-    <p class="mut small">Kullanıcı adı: <b>${esc(me.username)}</b>${me.role === "b2b" ? ` · İndirim oranınız: <b>%${(+me.discount_pct).toLocaleString("tr-TR")}</b>` : ""}</p>
+    <p class="mut small">Kullanıcı adı: <b>${esc(me.username)}</b>${me.role === "b2b" ? ` · İndirim oranınız: <b>%${(+me.discount_pct).toLocaleString("tr-TR")}</b><br>Bildirim e-postası: <b>${esc(me.email || "kayıtlı değil")}</b> <span class="mut">(değiştirmek için bize yazın)</span>` : ""}</p>
     <label>Yeni şifre<input id="pw1" type="password" autocomplete="new-password" minlength="10"></label>
     <label>Yeni şifre (tekrar)<input id="pw2" type="password" autocomplete="new-password"></label>
     <button class="btn" id="pwSave" type="button">Şifreyi değiştir</button><p class="err" id="pwErr"></p></div>`;
@@ -382,21 +387,21 @@ async function delPhoto(url) {
 VIEWS.kullanicilar = async p => {
   const all = await rest("profiles?select=*&order=role.asc,username.asc");
   const us = all.filter(u => u.approved !== false), pend = all.filter(u => u.approved === false).sort((a, b) => a.created_at.localeCompare(b.created_at));
-  p.innerHTML = `${pend.length ? `<div class="card sec" id="pendCard"><h2>Onay bekleyen başvurular (${pend.length})</h2><div class="scroll"><table class="tbl"><tr><th>Başvuru</th><th>Tür</th><th>Firma</th><th>Yetkili · telefon</th><th>İndirim %</th><th></th></tr>
-    ${pend.map((u, i) => `<tr><td><b>${esc(u.username)}</b><div class="mut small">${dtTR(u.created_at)}</div></td><td>${kindOf(u)}</td><td>${esc(u.company)}</td><td>${esc(u.contact)}</td>
+  p.innerHTML = `${pend.length ? `<div class="card sec" id="pendCard"><h2>Onay bekleyen başvurular (${pend.length})</h2><div class="scroll"><table class="tbl"><tr><th>Başvuru</th><th>Tür</th><th>Firma</th><th>Yetkili · telefon · e-posta</th><th>İndirim %</th><th></th></tr>
+    ${pend.map((u, i) => `<tr><td><b>${esc(u.username)}</b><div class="mut small">${dtTR(u.created_at)}</div></td><td>${kindOf(u)}</td><td>${esc(u.company)}</td><td>${esc(u.contact)}${u.email ? `<div class="mut small">${esc(u.email)}</div>` : ""}</td>
      <td style="width:90px"><input data-pd="${i}" type="number" min="0" max="60" step="0.5" value="0"></td>
      <td><div class="row"><button class="btn sm" data-ok="${i}" type="button">Onayla</button><button class="btn danger sm" data-no="${i}" type="button">Reddet</button></div></td></tr>`).join("")}</table></div></div>` : ""}
    <div class="card sec"><h2>Yeni hesap</h2>
     <div class="grid g3"><label>Kullanıcı adı<input id="nU" placeholder="ornek.tur" autocapitalize="none" spellcheck="false" maxlength="30"></label>
      <label>Şifre (en az 10 karakter)<input id="nP" type="text" autocomplete="off" spellcheck="false"></label>
      <label>İndirim oranı (%)<input id="nD" type="number" min="0" max="60" step="0.5" value="10"></label>
-     <label>Firma (acente / işletme)<input id="nC" maxlength="120"></label><label>Yetkili / telefon<input id="nT" maxlength="200"></label>
+     <label>Firma (acente / işletme)<input id="nC" maxlength="120"></label><label>Yetkili / telefon<input id="nT" maxlength="200"></label><label>E-posta (bildirimler)<input id="nE" type="email" maxlength="120" autocomplete="off"></label>
      <label>Tür<select id="nR">${kindOpts("acente")}<option value="admin">Yönetici</option></select></label></div>
     <div class="row" style="margin-top:12px"><button class="btn" id="nSave" type="button">Hesap aç</button><button class="btn ghost" id="nGen" type="button">Güçlü şifre üret</button>
      <span class="mut small">Kullanıcı adı ve şifreyi hesap sahibine güvenli bir yoldan iletin; şifre bir daha gösterilmez.</span></div><p class="err" id="nErr"></p></div>
-   <div class="card"><div class="row sec"><h2 style="margin:0">Hesaplar</h2><span class="spacer"></span><select id="uKd" style="width:auto"><option value="">Tüm türler</option>${kindOpts("")}<option value="admin">Yönetici</option></select></div><div class="scroll"><table class="tbl"><tr><th>Kullanıcı</th><th>Tür</th><th>Firma</th><th>Yetkili</th><th>İndirim %</th><th>Durum</th><th></th></tr>
+   <div class="card"><div class="row sec"><h2 style="margin:0">Hesaplar</h2><span class="spacer"></span><select id="uKd" style="width:auto"><option value="">Tüm türler</option>${kindOpts("")}<option value="admin">Yönetici</option></select></div><div class="scroll"><table class="tbl" id="uTbl"><tr><th>Kullanıcı</th><th>Tür</th><th>Firma</th><th>Yetkili</th><th>E-posta</th><th>İndirim %</th><th>Durum</th><th></th></tr>
     ${us.map((u, i) => `<tr data-i="${i}" data-kind="${u.role === "admin" ? "admin" : esc(u.kind || "acente")}"><td><b>${esc(u.username)}</b><div class="mut small">${dateTR(u.created_at.slice(0, 10))}</div></td><td>${u.role === "admin" ? "Yönetici" : `<select data-c="kind" style="width:auto">${kindOpts(u.kind || "acente")}</select>`}</td>
-     <td><input data-c="company" value="${esc(u.company)}"></td><td><input data-c="contact" value="${esc(u.contact)}"></td>
+     <td><input data-c="company" value="${esc(u.company)}"></td><td><input data-c="contact" value="${esc(u.contact)}"></td><td><input data-c="email" type="email" maxlength="120" value="${esc(u.email)}"></td>
      <td style="width:90px"><input data-c="discount_pct" type="number" min="0" max="60" step="0.5" value="${u.discount_pct}" ${u.role === "admin" ? "disabled" : ""}></td>
      <td>${u.active ? '<span class="st st-onaylandi">Aktif</span>' : '<span class="st st-iptal">Dondurulmuş</span>'}</td>
      <td><div class="row"><button class="btn sm" data-s="${i}" type="button">Kaydet</button>${u.id === me.id ? "" : `<button class="btn ghost sm" data-a="${i}" type="button">${u.active ? "Dondur" : "Etkinleştir"}</button>
@@ -420,23 +425,29 @@ VIEWS.kullanicilar = async p => {
   };
   $("#uKd").onchange = () => $$("tr[data-kind]", p).forEach(tr => tr.hidden = !!$("#uKd").value && tr.dataset.kind !== $("#uKd").value);
   $("#nSave").onclick = async () => {
-    $("#nErr").textContent = ""; const b = $("#nSave"); b.disabled = true;
+    $("#nErr").textContent = ""; const em0 = $("#nE").value.trim();
+    if (em0 && !okEmail(em0)) return $("#nErr").textContent = "E-posta adresi geçersiz.";
+    const b = $("#nSave"); b.disabled = true;
     try {
       const t = $("#nR").value, role = t === "admin" ? "admin" : "b2b";
       const r = await fn("kullanici-yonet", { action: "create", username: $("#nU").value, password: $("#nP").value, discount_pct: +$("#nD").value, company: $("#nC").value, contact: $("#nT").value, role });
-      // Tür, hesap açıldıktan sonra yönetici yetkisiyle yazılır (varsayılan: acente)
-      if (role === "b2b" && t !== "acente" && r && r.profile) {
-        try { await rest(`profiles?id=eq.${r.profile.id}`, { method: "PATCH", body: { kind: t } }); }
-        catch (er) { toast("Hesap açıldı ama tür kaydedilemedi; listeden düzeltin: " + er.message, true); render(); return; }
+      // Tür ve e-posta, hesap açıldıktan sonra yönetici yetkisiyle yazılır (varsayılan: acente, e-posta yok)
+      const extra = {}, em = $("#nE").value.trim().toLowerCase();
+      if (role === "b2b" && t !== "acente") extra.kind = t;
+      if (em) extra.email = em;
+      if (Object.keys(extra).length && r && r.profile) {
+        try { await rest(`profiles?id=eq.${r.profile.id}`, { method: "PATCH", body: extra }); }
+        catch (er) { toast("Hesap açıldı ama tür/e-posta kaydedilemedi; listeden düzeltin: " + er.message, true); render(); return; }
       }
       toast("Hesap açıldı: " + $("#nU").value.trim().toLowerCase()); render();
     } catch (e) { $("#nErr").textContent = e.message; } finally { b.disabled = false; }
   };
-  p.querySelector("table").onclick = async e => {
+  $("#uTbl").onclick = async e => {   // (#pendCard tablosu da olabilir; bu yüzden kimlikle seçilir)
     const b = e.target.closest("button"); if (!b) return; const d = b.dataset; const i = +(d.s ?? d.a ?? d.p ?? d.x); const u = us[i]; const tr = b.closest("tr");
     try {
       if (d.s != null) {
         const body = {}; $$("[data-c]", tr).forEach(x => body[x.dataset.c] = x.type === "number" ? +x.value : (x.value.trim() || null));
+        if (body.email != null) { body.email = body.email.toLowerCase(); if (!okEmail(body.email)) return toast("E-posta adresi geçersiz.", true); }
         if (u.role === "admin") delete body.discount_pct; else if (!(body.discount_pct >= 0 && body.discount_pct <= 60)) return toast("İndirim %0–60 arası olmalı.", true);
         await rest(`profiles?id=eq.${u.id}`, { method: "PATCH", body }); toast("Kaydedildi.");
       } else if (d.a != null) { await rest(`profiles?id=eq.${u.id}`, { method: "PATCH", body: { active: !u.active } }); toast(u.active ? "Hesap donduruldu; artık giriş yapamaz ve talep açamaz." : "Hesap etkinleştirildi."); render(); }
@@ -473,7 +484,7 @@ function suggestNet(r, S, disc) {
 
 /* ---------- Talepler (yönetici) ---------- */
 VIEWS.talepler = async p => {
-  const [rq, us] = await Promise.all([rest("requests?select=*&order=trip_date.desc,id.desc&limit=1000"), rest("profiles?select=id,username,company,contact,role,kind,discount_pct")]);
+  const [rq, us] = await Promise.all([rest("requests?select=*&order=trip_date.desc,id.desc&limit=1000"), rest("profiles?select=id,username,company,contact,email,role,kind,discount_pct")]);
   const U = Object.fromEntries(us.map(u => [u.id, u]));
   const BN = {}; rq.forEach(r => r.batch_id && (BN[r.batch_id] = (BN[r.batch_id] || 0) + 1));
   const nameOf = id => (U[id] || {}).company || (U[id] || {}).username || "–";
@@ -509,14 +520,15 @@ VIEWS.talepler = async p => {
       try {
         if (b.dataset.bx) {
           if (!confirm(rows.length > 1 ? `${rows.length} transferlik toplu talep iptal edilsin mi?` : `Talep #${rows[0].id} iptal edilsin mi?`)) return;
-          await rest(`requests?batch_id=eq.${bid}`, { method: "PATCH", body: { status: "iptal" } }); toast("İptal edildi."); return render();
+          await rest(`requests?batch_id=eq.${bid}`, { method: "PATCH", body: { status: "iptal" } }); notify(rows[0].id); toast("İptal edildi."); return render();
         }
         const ins = $$(`[data-b="${bid}"] input[data-of]`);
         if (ins.some(i => i.value === "" || !(+i.value >= 0))) return toast("Her satıra bir teklif fiyatı girin.", true);
         b.disabled = true;
         await Promise.all(ins.map(i => rest(`requests?id=eq.${i.dataset.of}`, { method: "PATCH", body: { final_eur: +i.value, status: "teklif" } })));
+        notify(rows[0].id);
         const total = ins.reduce((a, i) => a + +i.value, 0), n = waNum(u.contact);
-        toast(n ? "Teklif kaydedildi. Acenteye WhatsApp mesajı hazırlandı." : "Teklif kaydedildi; acente panelde görebilir (kayıtlı telefon bulunamadı).");
+        toast((u.email ? "Teklif kaydedildi; acenteye e-posta gönderiliyor." : "Teklif kaydedildi; acentenin e-postası kayıtlı değil.") + (n ? " WhatsApp mesajı da hazırlandı." : ""));
         if (n) window.open(`https://wa.me/${n}?text=${encodeURIComponent(`Merhaba, ${rows.length > 1 ? rows.length + " transferlik toplu talebiniz" : "#" + rows[0].id + " numaralı talebiniz (" + rows[0].guest_name + ", " + dateTR(rows[0].trip_date) + ")"} için teklifimiz hazır: ${eur(total)}.\nAyrıntıları görüp onaylamak için: https://panel.tuncviptransfer.com/#taleplerim\n\nTunç VIP Transfer`)}`, "_blank", "noopener");
         render();
       } catch (er) { toast("Kaydedilemedi: " + er.message, true); b.disabled = false; }
@@ -545,6 +557,7 @@ VIEWS.talepler = async p => {
     const s = e.target.closest("select[data-st]"); if (!s) return; const r = rq.find(x => x.id == s.dataset.st);
     try {
       await rest(`requests?id=eq.${r.id}`, { method: "PATCH", body: { status: s.value } }); r.status = s.value;
+      if (s.value === "iptal" || (s.value === "onaylandi" && (r.plate || r.driver_name || r.driver_phone))) notify(r.id);
       toast(s.value === "onaylandi" && !(r.plate || r.driver_name) ? `Talep #${r.id} onaylandı. Plaka ve şoför bilgisini yazıp "Kaydet"e basın.` : `Talep #${r.id}: ${STATUS[s.value]}`);
     } catch (er) { toast("Kaydedilemedi: " + er.message, true); }
   };
@@ -552,7 +565,7 @@ VIEWS.talepler = async p => {
     const b = e.target.closest("button[data-sv]"); if (!b) return; const id = b.dataset.sv, body = {};
     $$(`[data-r="${id}"] [data-k]`).forEach(i => body[i.dataset.k] = i.dataset.k === "final_eur" ? (i.value === "" ? null : +i.value) : (i.value.trim() || null));
     if (body.final_eur != null && !(body.final_eur >= 0)) return toast("Kesin fiyat geçersiz.", true);
-    try { await rest(`requests?id=eq.${id}`, { method: "PATCH", body }); Object.assign(rq.find(r => r.id == id), body); toast(`Talep #${id} kaydedildi.`); draw(); }
+    try { await rest(`requests?id=eq.${id}`, { method: "PATCH", body }); const rr = rq.find(r => r.id == id); Object.assign(rr, body); if (rr.status === "onaylandi") notify(rr.id); toast(`Talep #${id} kaydedildi.`); draw(); }
     catch (er) { toast("Kaydedilemedi: " + er.message, true); }
   };
   $("#tCsv").onclick = () => csv(`talepler-${new Date().toISOString().slice(0, 10)}.csv`, [["No", "Oluşturma", "Tarih", "Saat", "Uçuş", "Misafir", "Nereden", "Nereye", "Kişi", "Gidiş-dönüş", "Km", "Ek hizmetler", "Hesap", "Tür", "Site fiyatı €", "Yaklaşık net €", "Kesin €", "Durum", "Plaka", "Şoför", "Şoför tel.", "Not", "Yönetici notu", "Toplu"],
@@ -583,7 +596,7 @@ VIEWS.taleplerim = async p => {
     const b = e.target.closest("button[data-ok],button[data-no]"); if (!b) return; const ok = !!b.dataset.ok, bid = b.dataset.ok || b.dataset.no;
     if (!ok && !confirm("Teklif reddedilsin mi? Talep iptal edilir.")) return;
     b.disabled = true;
-    try { const n = await rest("rpc/teklif_yanitla", { method: "POST", body: { p_batch: bid, p_kabul: ok } }); toast(ok ? `Teklif kabul edildi (${n} transfer). Araç ve şoför atanınca Taleplerim'de görünür.` : "Teklif reddedildi."); render(); }
+    try { const n = await rest("rpc/teklif_yanitla", { method: "POST", body: { p_batch: bid, p_kabul: ok } }); notify(groups[bid][0].id); toast(ok ? `Teklif kabul edildi (${n} transfer). Araç ve şoför atanınca Taleplerim'de görünür.` : "Teklif reddedildi."); render(); }
     catch (er) { toast("İşlem yapılamadı: " + er.message, true); b.disabled = false; }
   };
   const list = () => single.filter(r => !$("#mMo").value || r.trip_date.startsWith($("#mMo").value));
@@ -675,7 +688,8 @@ VIEWS.toplu = async p => {
       const batch = crypto.randomUUID();
       const body = rows.map(r => ({ guest_name: r.guest_name, pickup: r.pickup, dropoff: r.dropoff, trip_date: r.trip_date, trip_time: r.trip_time, flight: r.flight, pax: r.pax, round_trip: r.round_trip, note: r.note, batch_id: batch }));
       try {
-        await rest("requests", { method: "POST", body });
+        const ins = await rest("requests", { method: "POST", body, headers: { Prefer: "return=representation" } });
+        notify(ins && ins[0] && ins[0].id);
         toast(`${body.length} transferlik toplu talebiniz alındı. Teklif hazır olunca Taleplerim'de göreceksiniz.`);
         window.open(`https://wa.me/${C.WHATSAPP}?text=${encodeURIComponent(`Merhaba, ${me.company || me.username} adına ${body.length} transferlik toplu talep panele yüklendi. Teklifinizi bekliyoruz.`)}`, "_blank", "noopener");
         tab = "taleplerim"; history.replaceState(null, "", "#taleplerim"); show();
@@ -760,7 +774,7 @@ VIEWS.yeni = async p => {
       const msg = [`Merhaba, ${me.company || me.username} adına yeni transfer talebi (#${r.id}):`, "", `Misafir: ${r.guest_name}`, `Nereden: ${r.pickup}`, `Nereye: ${r.dropoff}`,
         `Tarih: ${dateTR(r.trip_date)}${r.trip_time ? " " + r.trip_time : ""}`, r.flight ? `Uçuş: ${r.flight}` : null, `Kişi: ${r.pax}${r.round_trip ? " · Gidiş-dönüş" : ""}`,
         r.extras.length ? `Ek hizmetler: ${r.extras.map(x => EX_NAMES[x.k] || x.k).join(", ")}` : null, `Yaklaşık fiyat: ${eur(r.net_eur)}`, r.note ? `Not: ${r.note}` : null].filter(Boolean).join("\n");
-      toast(`Talep #${r.id} kaydedildi. Teklifimizi Taleplerim'de göreceksiniz.`);
+      toast(`Talep #${r.id} kaydedildi. Teklifimizi Taleplerim'de göreceksiniz.`); notify(r.id);
       window.open(`https://wa.me/${C.WHATSAPP}?text=${encodeURIComponent(msg)}`, "_blank", "noopener");
       tab = "taleplerim"; history.replaceState(null, "", "#taleplerim"); show();
     } catch (er) { $("#rErr").textContent = "Gönderilemedi: " + er.message; b.disabled = false; }
