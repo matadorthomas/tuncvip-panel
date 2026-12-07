@@ -13,11 +13,21 @@ function toast(msg, bad) { const t = $("#toast"); t.textContent = msg; t.classNa
 const photoUrl = p => /^https?:/.test(p) ? p : C.SITE + "/" + p.replace(/^\//, "");
 
 /* ================= OTURUM ================= */
+// "Bu cihazda açık kalsın" seçiliyse oturum localStorage'da (tarayıcı kapansa da kalır), değilse sessionStorage'da durur.
 const SES_KEY = "tvp_ses";
-let ses = null, me = null;
-try { ses = JSON.parse(localStorage.getItem(SES_KEY) || "null"); } catch { ses = null; }
-const saveSes = s => { ses = s; s ? localStorage.setItem(SES_KEY, JSON.stringify(s)) : localStorage.removeItem(SES_KEY); };
-const sesFrom = d => ({ access_token: d.access_token, refresh_token: d.refresh_token, expires_at: d.expires_at || Math.floor(Date.now() / 1000) + (d.expires_in || 3600), uid: d.user && d.user.id });
+const readSes = () => { try { return JSON.parse(localStorage.getItem(SES_KEY) || sessionStorage.getItem(SES_KEY) || "null"); } catch { return null; } };
+let ses = readSes(), me = null;
+const saveSes = s => {
+  ses = s; localStorage.removeItem(SES_KEY); sessionStorage.removeItem(SES_KEY);
+  if (s) (s.remember === false ? sessionStorage : localStorage).setItem(SES_KEY, JSON.stringify(s));
+};
+const sesFrom = (d, remember = ses ? ses.remember !== false : true) => ({ access_token: d.access_token, refresh_token: d.refresh_token, expires_at: d.expires_at || Math.floor(Date.now() / 1000) + (d.expires_in || 3600), uid: d.user && d.user.id, remember });
+// Başka sekme oturumu yenilediyse ya da çıkış yaptıysa bu sekme de onu kullanır.
+addEventListener("storage", e => {
+  if (e.key !== SES_KEY || e.storageArea !== localStorage) return;
+  const n = readSes();
+  if (n) ses = n; else if (ses && ses.remember !== false) { ses = null; me = null; show(); }
+});
 
 async function authPost(path, body) {
   const r = await fetch(C.SUPABASE_URL + "/auth/v1/" + path, { method: "POST", headers: { apikey: C.SUPABASE_KEY, "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -26,12 +36,25 @@ async function authPost(path, body) {
   return d;
 }
 let refreshing = null;
+const fresh = s => s && Date.now() / 1000 < s.expires_at - 60;
+async function refreshSes() {
+  const cur = readSes();                        // başka sekme az önce yenilemiş olabilir
+  if (cur && cur.uid === ses.uid && fresh(cur)) { ses = cur; return; }
+  if (cur && cur.uid === ses.uid) ses = cur;    // en güncel yenileme anahtarını kullan
+  try { saveSes(sesFrom(await authPost("token?grant_type=refresh_token", { refresh_token: ses.refresh_token }))); }
+  catch (e) {
+    const again = readSes();                    // yarış: diğer sekme o sırada yenilediyse onunkini al
+    if (again && fresh(again)) { ses = again; return; }
+    throw e;
+  }
+}
 async function token() {
   if (!ses) throw new Error("Oturum yok");
-  if (Date.now() / 1000 > ses.expires_at - 60) {
-    refreshing = refreshing || authPost("token?grant_type=refresh_token", { refresh_token: ses.refresh_token })
-      .then(d => saveSes(sesFrom(d))).finally(() => refreshing = null);
-    try { await refreshing; } catch (e) { logout(true); throw e; }
+  if (!fresh(ses)) {
+    // Sekmeler arasında aynı anda tek yenileme (destekleyen tarayıcılarda)
+    refreshing = refreshing || (navigator.locks ? navigator.locks.request("tvp_refresh", refreshSes) : refreshSes()).finally(() => refreshing = null);
+    try { await refreshing; }
+    catch (e) { if (e.status) logout(true); throw e; }  // yalnızca sunucu oturumu reddederse çık; ağ hatasında oturum kalır
   }
   return ses.access_token;
 }
@@ -49,10 +72,10 @@ async function api(path, { method = "GET", body, headers = {}, raw } = {}) {
 const rest = (path, o) => api("/rest/v1/" + path, o);
 const fn = (name, body) => api("/functions/v1/" + name, { method: "POST", body });
 
-async function login(username, password) {
+async function login(username, password, remember = true) {
   const u = username.trim().toLowerCase();
   const d = await authPost("token?grant_type=password", { email: u.includes("@") ? u : `${u}@${C.USER_DOMAIN}`, password });
-  saveSes(sesFrom(d));
+  saveSes(sesFrom(d, remember));
 }
 async function logout(expired) {
   if (ses && !expired) { try { await fetch(C.SUPABASE_URL + "/auth/v1/logout", { method: "POST", headers: { apikey: C.SUPABASE_KEY, Authorization: "Bearer " + ses.access_token } }); } catch {} }
@@ -170,13 +193,16 @@ async function boot() {
         return;
       }
       me = p;
-    } catch { saveSes(null); }
+    } catch (e) {
+      if (e instanceof TypeError) { show(); $("#lgErr").textContent = "İnternet bağlantısı kurulamadı. Bağlantı gelince sayfayı yenileyin; oturumunuz açık kalır."; return; }
+      if (ses) saveSes(null);
+    }
   }
   show();
 }
 $("#fLogin").addEventListener("submit", async e => {
   e.preventDefault(); const b = e.submitter || $("#fLogin button"); b.disabled = true; $("#lgErr").textContent = "";
-  try { await login($("#lgUser").value, $("#lgPass").value); $("#lgPass").value = ""; await boot(); }
+  try { await login($("#lgUser").value, $("#lgPass").value, $("#lgRemember").checked); $("#lgPass").value = ""; await boot(); }
   catch (er) { $("#lgErr").textContent = er.status === 400 ? "Kullanıcı adı veya şifre hatalı." : "Giriş yapılamadı: " + er.message; }
   finally { b.disabled = false; }
 });
