@@ -780,6 +780,12 @@ function cellTime(v) {                                   // null = boş, undefin
   else { const m = String(v).trim().match(/^(\d{1,2})[:.](\d{2})$/); if (m && +m[1] < 24 && +m[2] < 60) mins = +m[1] * 60 + +m[2]; }
   return mins == null ? undefined : `${pad2(Math.floor(mins / 60))}:${pad2(mins % 60)}`;
 }
+// Tutar yazımı: "85", "85,50", "85.5", "€ 1.200", "1,200" → sayı; boşsa null, okunamazsa NaN
+function parseMoney(v) {
+  if (typeof v === "number") return v;
+  const of = String(v ?? "").replace(/[€\s]/g, ""); if (!of) return null;
+  return Number(/,\d{1,2}$/.test(of) ? of.replace(/\./g, "").replace(",", ".") : of.replace(/[.,](?=\d{3}$)/g, ""));
+}
 function parseBulk(aoa, today) {
   const out = [];
   aoa.slice(1).forEach((row, i) => {
@@ -788,9 +794,8 @@ function parseBulk(aoa, today) {
     if (/^(örnek|ornek|example|пример|приклад)/i.test(s(0))) return; // şablondaki örnek satır (her dilde)
     const e = [], r = { line: i + 2, guest_name: s(0), trip_date: cellDate(c(1)), trip_time: cellTime(c(2)), flight: s(3).toUpperCase() || null, pickup: s(4), dropoff: s(5), pax: Number(s(6)), note: s(8) || null, offer_eur: null };
     // Fiyat öneriniz (isteğe bağlı): "85", "85,50", "€ 1.200" gibi yazımlar
-    const of = String(c(9)).replace(/[€\s]/g, ""); let ofBad = false;
-    if (of) { const n = typeof c(9) === "number" ? c(9) : Number(/,\d{1,2}$/.test(of) ? of.replace(/\./g, "").replace(",", ".") : of.replace(/[.,](?=\d{3}$)/g, ""));
-      if (Number.isFinite(n) && n >= 0 && n <= 100000) r.offer_eur = Math.round(n * 100) / 100; else ofBad = true; }
+    const n = c(9) === "" ? null : parseMoney(c(9)); let ofBad = false;
+    if (n !== null) { if (Number.isFinite(n) && n >= 0 && n <= 100000) r.offer_eur = Math.round(n * 100) / 100; else ofBad = true; }
     const rt = fold(s(7));
     // E/H (TR), Y/N (EN), Д/Н (RU), Т/Н (UK) ve tam yazılışları
     r.round_trip = /^(e|evet|y|yes|x|1|gd|gidis-donus|gidis donus|д|да|т|так)$/.test(rt) ? true : /^(|h|hayir|n|no|0|tek|tek yon|н|нет|ні|ни)$/.test(rt) ? false : null;
@@ -892,7 +897,7 @@ VIEWS.yeni = async p => {
   const S = SETTINGS.data, disc = +me.discount_pct || 0;
   const exKeys = [...Object.keys(S.EKSTRA || {}), ...Object.keys(S.EKSTRA_KISI || {})];
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  p.innerHTML = `<div class="grid" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)">
+  p.innerHTML = `<div class="grid newreq">
    <div class="card"><h2>${t("new_h")}</h2>
     <div class="grid g2 sec"><label>${t("from")}<div class="combo" id="cFrom"><input placeholder="${esc(t("place_ph"))}" autocomplete="off"><div class="list" hidden></div></div></label>
      <label>${t("to")}<div class="combo" id="cTo"><input placeholder="${esc(t("place_ph"))}" autocomplete="off"><div class="list" hidden></div></div></label></div>
@@ -903,8 +908,8 @@ VIEWS.yeni = async p => {
     <h3>${t("extras")}</h3><div class="chips sec">${exKeys.map(k => `<label class="chip"><input type="checkbox" data-ex="${k}"> ${esc(EX_NAMES[k] || k)} <span class="mut small">+${eur(S.EKSTRA_KISI && S.EKSTRA_KISI[k] != null ? S.EKSTRA_KISI[k] : S.EKSTRA[k])}${S.EKSTRA_KISI && S.EKSTRA_KISI[k] != null ? t("per_person") : ""}</span></label>`).join("")}</div>
     <div class="grid g2 sec"><label>${t("guest")}<input id="rGuest" maxlength="120" autocomplete="off"></label><label>${t("note_opt")}<input id="rNote" maxlength="1000" placeholder="${esc(t("note_ph"))}"></label></div>
     <div class="note">${t("guest_note")}</div></div>
-   <div class="card" style="align-self:start;position:sticky;top:80px"><h2>${t("price_h")}</h2><div id="rQuote" class="mut">${t("pick_route")}</div>
-    <label style="margin-top:14px">${t("offer_lbl")}<input id="rOffer" type="number" min="0" max="100000" step="1" inputmode="decimal"></label>
+   <div class="card pricecard"><h2>${t("price_h")}</h2><div id="rQuote" class="mut">${t("pick_route")}</div>
+    <label style="margin-top:14px">${t("offer_lbl")}<input id="rOffer" type="text" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="€"></label>
     <p class="mut small" style="margin:4px 0 0">${esc(t("offer_hint"))}</p>
     <div class="note" style="margin-top:8px">${esc(t("offer_warn"))}</div>
     <button class="btn" id="rSend" type="button" style="width:100%;margin-top:14px" disabled>${t("send_req")}</button><p class="err" id="rErr"></p>
@@ -926,7 +931,7 @@ VIEWS.yeni = async p => {
     const g = $("#rGuest").value.trim(), dt = $("#rDate").value; $("#rErr").textContent = "";
     if (!q) return; if (!dt) return $("#rErr").textContent = t("v_date"); if (dt < today) return $("#rErr").textContent = t("v_past");
     if (g.length < 2) return $("#rErr").textContent = t("v_guest");
-    const ofv = $("#rOffer").value.trim(), offer = ofv === "" ? null : Math.round(+ofv * 100) / 100;
+    const ofn = parseMoney($("#rOffer").value), offer = ofn === null ? null : Math.round(ofn * 100) / 100;
     if (offer !== null && !(offer >= 0 && offer <= 100000)) return $("#rErr").textContent = t("v_offer");
     const body = { guest_name: g, pickup: from.label, dropoff: to.label, trip_date: dt, trip_time: $("#rTime").value || null, flight: $("#rFlight").value.trim().toUpperCase() || null,
       pax: +$("#rPax").value, round_trip: $("input[name=trip]:checked").value === "2", extras: q.extras.map(e => ({ k: e.k, eur: e.eur })), km: q.km, price_eur: q.total, offer_eur: offer, note: $("#rNote").value.trim() || null };

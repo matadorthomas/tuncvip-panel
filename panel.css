@@ -79,3 +79,7 @@ textarea{min-height:70px;resize:vertical}
 tr.bad td{background:rgba(239,107,107,.07)}
 
 .langsel{width:auto;margin-left:auto;padding:6px 8px;font-size:13px;font-weight:600}
+/* Yeni transfer: masaüstünde form + yapışkan fiyat kartı, telefonda alt alta */
+.newreq{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+.pricecard{align-self:start;position:sticky;top:80px}
+@media (max-width:820px){.newreq{grid-template-columns:1fr}.pricecard{position:static}}
