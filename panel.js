@@ -654,18 +654,29 @@ VIEWS.talepler = async p => {
        ${rows.map(r => { const sg = r.net_eur != null ? Math.round(+r.net_eur) : suggestNet(r, S, +u.discount_pct || 0); return `<tr><td class="mut">${r.id}</td><td>${tripCell(r)}</td><td>${esc(r.guest_name)}${r.note ? `<div class="mut small">${esc(r.note)}</div>` : ""}</td>
          <td>${esc(r.pickup)} → ${esc(r.dropoff)}${(r.extras || []).length ? `<div class="mut small">${r.extras.map(x => esc(EX_NAMES[x.k] || x.k)).join(", ")}</div>` : ""}</td><td>${r.offer_eur != null ? `<b>${offerAdm(r)}</b>` : '<span class="mut">–</span>'}</td><td class="mut">${sg != null ? eur(sg) : "–"}</td><td><input type="number" min="0" step="1" data-of="${r.id}" value="${r.final_eur ?? (r.offer_eur != null ? Math.round(+r.offer_eur) : null) ?? sg ?? ""}"></td></tr>`; }).join("")}</table></div>
        <div class="row" style="margin-top:10px"><b data-sum="${bid}"></b><span class="mut small">Teklif kutusu acentenin önerisiyle, öneri yoksa sistem önerisiyle dolar. Sistem önerisi: acentenin indirimli yaklaşık fiyatı (toplu satırda yer adı listede bulunursa hesaplanır).</span><span class="spacer"></span>
-        <button class="btn danger sm" data-bx="${bid}" type="button">${rows.length > 1 ? "Tümünü iptal et" : "İptal et"}</button><button class="btn" data-bs="${bid}" type="button">${sent ? "Teklifi güncelle" : "Teklifi gönder"}</button></div></div>`;
+        <button class="btn danger sm" data-bx="${bid}" type="button">${rows.length > 1 ? "Tümünü iptal et" : "İptal et"}</button>${rows.some(r => r.offer_eur != null) ? `<button class="btn ghost" data-ba="${bid}" type="button">${rows.length > 1 ? "Acente fiyatlarını kabul et" : "Acente fiyatını kabul et"}</button>` : ""}<button class="btn" data-bs="${bid}" type="button">${sent ? "Teklifi güncelle" : "Teklifi gönder"}</button></div></div>`;
     }).join("");
     const sum = bid => { $(`[data-sum="${bid}"]`).textContent = "Toplam: " + eur($$(`[data-b="${bid}"] input[data-of]`).reduce((a, i) => a + (+i.value || 0), 0)); };
     G.forEach(([bid]) => sum(bid));
     $("#bWrap").oninput = e => { const c = e.target.closest("[data-b]"); if (c) sum(c.dataset.b); };
     $("#bWrap").onclick = async e => {
-      const b = e.target.closest("button"); if (!b) return; const bid = b.dataset.bs || b.dataset.bx; if (!bid) return;
+      const b = e.target.closest("button"); if (!b) return; const bid = b.dataset.bs || b.dataset.bx || b.dataset.ba; if (!bid) return;
       const rows = groups[bid], u = U[rows[0].agency_id] || {};
       try {
         if (b.dataset.bx) {
           if (!confirm(rows.length > 1 ? `${rows.length} transferlik toplu talep iptal edilsin mi?` : `Talep #${rows[0].id} iptal edilsin mi?`)) return;
           await rest(`requests?batch_id=eq.${bid}&status=in.(teklif_bekliyor,teklif)`, { method: "PATCH", body: { status: "iptal" } }); notify(rows[0].id); toast("İptal edildi."); return render();
+        }
+        if (b.dataset.ba) {
+          // Acentenin teklif ettiği fiyatı karşı teklif göndermeden kabul et: satır "Kabul edildi" olur, kesin fiyat = acentenin fiyatı
+          const ok = rows.filter(r => r.offer_eur != null), rest_ = rows.length - ok.length, tot = ok.reduce((a, r) => a + +r.offer_eur, 0);
+          if (!confirm(`${ok.length > 1 ? ok.length + " transferde acentenin fiyatı" : "Acentenin fiyatı"} (${eur(tot)}) kabul edilsin mi?` + (rest_ ? `\n${rest_} transferde acente fiyat yazmamış; onlar için teklif vermeye devam edebilirsiniz.` : "") + `\nSonra araç ve şoför atayıp "Onaylandı" yaparsınız.`)) return;
+          b.disabled = true;
+          await Promise.all(ok.map(r => rest(`requests?id=eq.${r.id}&status=in.(teklif_bekliyor,teklif)`, { method: "PATCH", body: { final_eur: +r.offer_eur, status: "bekliyor" } })));
+          const n = waNum(u.contact);
+          toast(`Acentenin fiyatı kabul edildi (${ok.length} transfer). Araç ve şoför atayıp "Onaylandı" yapın.` + (n ? " WhatsApp mesajı hazırlandı." : ""));
+          if (n) window.open(`https://wa.me/${n}?text=${encodeURIComponent(`Merhaba, ${ok.length > 1 ? ok.length + " transferlik talebiniz" : "#" + ok[0].id + " numaralı talebiniz (" + ok[0].guest_name + ", " + dateTR(ok[0].trip_date) + ")"} için teklif ettiğiniz fiyat kabul edildi: ${eur(tot)}.\nAraç ve şoför bilgisi atandığında panelde görünecek: https://panel.tuncviptransfer.com/#taleplerim\n\nTunç VIP Transfer`)}`, "_blank", "noopener");
+          return render();
         }
         const ins = $$(`[data-b="${bid}"] input[data-of]`);
         if (ins.some(i => i.value === "" || !(+i.value >= 0))) return toast("Her satıra bir teklif fiyatı girin.", true);
